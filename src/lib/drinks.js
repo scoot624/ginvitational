@@ -7,18 +7,27 @@
 //            for at most `maxDrinks` drinks per player per round. Gross is never touched.
 
 import { clampInt } from "./golf.js";
+import { listValues, numberLimits, settingDefault } from "./settingsRegistry.js";
 
-export const DRINKING_DEFAULTS = { enabled: false, variant: "min", minDrinks: 4, creditPerDrink: 1, maxDrinks: 3 };
+// The defaults and limits live in the settings list (settingsRegistry.js).
+export const DRINKING_DEFAULTS = {
+  enabled: settingDefault("drinkingEnabled"),
+  variant: settingDefault("drinkingVariant"),
+  minDrinks: settingDefault("minDrinks"),
+  creditPerDrink: settingDefault("creditPerDrink"),
+  maxDrinks: settingDefault("maxDrinks"),
+};
+const within = (key, n) => Math.min(numberLimits(key).max, Math.max(numberLimits(key).min, n));
 
 /** Settings from the database (or nothing), filled in with defaults and kept to sensible whole numbers. */
 export function normalizeDrinking(raw) {
   const r = raw && typeof raw === "object" ? raw : {};
   return {
     enabled: r.enabled === true,
-    variant: r.variant === "credit" ? "credit" : "min",
-    minDrinks: Math.min(99, Math.max(0, clampInt(r.minDrinks, DRINKING_DEFAULTS.minDrinks))),
-    creditPerDrink: Math.min(10, Math.max(1, clampInt(r.creditPerDrink, DRINKING_DEFAULTS.creditPerDrink))),
-    maxDrinks: Math.min(99, Math.max(0, clampInt(r.maxDrinks, DRINKING_DEFAULTS.maxDrinks))),
+    variant: listValues("drinkingVariant").includes(r.variant) ? r.variant : DRINKING_DEFAULTS.variant,
+    minDrinks: within("minDrinks", clampInt(r.minDrinks, DRINKING_DEFAULTS.minDrinks)),
+    creditPerDrink: within("creditPerDrink", clampInt(r.creditPerDrink, DRINKING_DEFAULTS.creditPerDrink)),
+    maxDrinks: within("maxDrinks", clampInt(r.maxDrinks, DRINKING_DEFAULTS.maxDrinks)),
   };
 }
 

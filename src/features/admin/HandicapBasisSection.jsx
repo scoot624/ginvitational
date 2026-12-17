@@ -1,8 +1,12 @@
 import { AdminSection } from "../../components/AdminSection";
 import { useEventDataContext } from "../../hooks/eventDataContext";
+import { listLabel, settingDefault, settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
-import { THEME, styles } from "../../theme";
+import { styles } from "../../theme";
+import { SettingRadios } from "./SettingControl";
+
+const BASIS = settingFor("handicapBasis");
 
 // Admin → Handicap Basis: course handicaps as entered, or relative to the lowest in the field.
 
@@ -34,37 +38,21 @@ export function HandicapBasisSection({ adminOn, openAdminSection, setOpenAdminSe
 
   return (
           <AdminSection
-            title="Handicap Basis"
-            subtitle={appSettings.handicap_basis === "field_relative" ? "Field-Relative" : "Course Handicap"}
+            title={BASIS.label}
+            subtitle={listLabel("handicapBasis", appSettings.handicap_basis)}
             open={openAdminSection === "handicapBasis"}
             onToggle={() => setOpenAdminSection((k) => (k === "handicapBasis" ? null : "handicapBasis"))}
           >
             <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
-              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, color: THEME.textMuted }}>
-                <input
-                  type="radio"
-                  name="handicapBasis"
-                  checked={(appSettings.handicap_basis || "course") === "course"}
-                  onChange={() => setHandicapBasis("course")}
-                />
-                Course Handicap — everyone plays off their own handicap.
-              </label>
-
-              <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, color: THEME.textMuted }}>
-                <input
-                  type="radio"
-                  name="handicapBasis"
-                  checked={appSettings.handicap_basis === "field_relative"}
-                  onChange={() => setHandicapBasis("field_relative")}
-                />
-                Field-Relative — everyone plays off the lowest handicap among all imported players.
-              </label>
+              <SettingRadios
+                setting={BASIS}
+                name="handicapBasis"
+                value={appSettings.handicap_basis || settingDefault("handicapBasis")}
+                onChange={setHandicapBasis}
+              />
             </div>
 
-            <div style={styles.helpText}>
-              Applies to the Leaderboard, print scorecards, and the scorecard popup. A plus handicap now correctly
-              gives strokes back (marked with a "+") instead of being treated as scratch.
-            </div>
+            <div style={styles.helpText}>{BASIS.note}</div>
           </AdminSection>
   );
 }

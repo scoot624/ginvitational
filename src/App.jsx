@@ -21,6 +21,7 @@ import { buildScoresByPlayer, computeGameRows, mergeGameRowsAcrossRounds } from 
 import { isMatchFormat, isSharedBallFormat } from "./lib/gameConfig";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
+import { readBrowserSetting, settingDefault, writeBrowserSetting } from "./lib/settingsRegistry";
 import { creditMap, drinksForRound } from "./lib/drinks";
 import { computeDrinkEvents } from "./lib/drinkEvents";
 import { buildLeaderboardRows } from "./lib/leaderboard";
@@ -32,8 +33,6 @@ import { THEME, styles } from "./theme";
 
 /* ---------- Phone setup ("Build on my phone") helpers: pure, no React ---------- */
 
-// "Show QR code on printed scorecards": remembered on the device that prints, on unless it was turned off.
-const PRINT_QR_KEY = "ginv.printQr";
 // A scanned scorecard opens the app at /?code=XXXXXX. Read once, before anything else, so the first screen can be the code screen.
 const LINK_BAD_CODE = "That code didn't work. Enter it below.";
 
@@ -96,20 +95,11 @@ export default function App() {
   const [adminPin, setAdminPin] = useState("");
   const [adminOn, setAdminOn] = useState(false);
   const [printAllOn, setPrintAllOn] = useState(false);
-  const [printQr, setPrintQrState] = useState(() => {
-    try {
-      return localStorage.getItem(PRINT_QR_KEY) !== "off";
-    } catch {
-      return true;
-    }
-  });
+  // "Show QR code on printed scorecards": remembered on the device that prints (see the settings list)
+  const [printQr, setPrintQrState] = useState(() => readBrowserSetting("showQrCode"));
   function setPrintQr(on) {
     setPrintQrState(on);
-    try {
-      localStorage.setItem(PRINT_QR_KEY, on ? "on" : "off");
-    } catch {
-      /* the choice just isn't remembered */
-    }
+    writeBrowserSetting("showQrCode", on);
   }
   // Which active game's handicap rule the printed scorecards should match.
   // Defaults to the same game the Leaderboard defaults to (the first active
@@ -170,7 +160,7 @@ export default function App() {
 
   // Event name, editable from Admin — shown on Home, the top nav, print
   // scorecards, and the browser tab title.
-  const eventName = appSettings.event_name || "The Ginvitational";
+  const eventName = appSettings.event_name || settingDefault("eventName");
 
   // The "Connected ✅" status is an admin detail. Everywhere else it stays
   // hidden — except a failure, which is worth seeing wherever it happens.

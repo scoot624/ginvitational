@@ -1,6 +1,7 @@
 // Build on my phone: a three-step tournament setup (Players, Groups, Review & Start).
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { settingDefault } from "../../lib/settingsRegistry";
 import { buildPhoneGroups, formatTeeTime, phoneDraftToSheetRows, phoneSlot } from "../../lib/teeSheet";
 import { THEME, styles, timeInputFix } from "../../theme";
 
@@ -576,7 +577,7 @@ export function PhoneSetup({
             <div style={styles.subTitle}>Review</div>
             <label style={styles.label}>
               Tournament name
-              <input style={bigField} value={nameDraft} placeholder="The Ginvitational" onChange={(e) => setNameDraft(e.target.value)} />
+              <input style={bigField} value={nameDraft} placeholder={settingDefault("eventName")} onChange={(e) => setNameDraft(e.target.value)} />
             </label>
             {multiRound ? (
               <label style={{ ...styles.label, marginTop: 10 }}>

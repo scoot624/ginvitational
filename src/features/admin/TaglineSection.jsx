@@ -2,10 +2,13 @@ import { useEffect, useState } from "react";
 import { AdminSection } from "../../components/AdminSection";
 import { BrandingSetupNotice } from "../../components/SetupNotices";
 import { useEventDataContext } from "../../hooks/eventDataContext";
-import { DEFAULT_TAGLINE } from "../../lib/branding";
+import { settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { styles } from "../../theme";
+import { SettingText } from "./SettingControl";
+
+const TAGLINE = settingFor("tagline");
 
 // Admin → Tagline: edit the line under the tournament name (blank hides it).
 
@@ -47,28 +50,26 @@ export function TaglineSection({ adminOn, tagline, openAdminSection, setOpenAdmi
 
   return (
           <AdminSection
-            title="Tagline"
+            title={TAGLINE.label}
             subtitle={tagline || "None"}
             open={openAdminSection === "tagline"}
             onToggle={() => setOpenAdminSection((k) => (k === "tagline" ? null : "tagline"))}
           >
-            <div style={styles.helpText}>
-              Shown on the Home screen under the event name. Leave it blank to show no tagline.
-            </div>
+            <div style={styles.helpText}>{TAGLINE.note}</div>
 
             {!brandingReady ? (
               <BrandingSetupNotice />
             ) : (
               <>
                 <div style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap" }}>
-                  <input
+                  <SettingText
+                    setting={TAGLINE}
                     style={{ ...styles.input, flex: 1, minWidth: 200 }}
                     value={taglineDraft}
-                    onChange={(e) => {
-                      setTaglineDraft(e.target.value);
+                    onChange={(v) => {
+                      setTaglineDraft(v);
                       setTaglineMsg("");
                     }}
-                    placeholder={DEFAULT_TAGLINE}
                   />
                   <button style={styles.bigBtn} onClick={saveTagline}>
                     Save

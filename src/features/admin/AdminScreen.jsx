@@ -5,13 +5,16 @@ import { DrinkingModeSection } from "./DrinkingModeSection";
 import { HandicapBasisSection } from "./HandicapBasisSection";
 import { ImportSection } from "./ImportSection";
 import { LogoSection } from "./LogoSection";
+import { MoreSettingsSection } from "./MoreSettingsSection";
 import { PlayersGroupsSection } from "./PlayersGroupsSection";
 import { RoundsSection } from "./RoundsSection";
 import { StartTournamentSection } from "./StartTournamentSection";
+import { SettingCheckbox } from "./SettingControl";
 import { TaglineSection } from "./TaglineSection";
 import { runTeeSheetImport } from "../import/runTeeSheetImport";
 import { PhoneSetup } from "../phone/PhoneSetup";
 import { useEventDataContext } from "../../hooks/eventDataContext";
+import { settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { THEME, styles } from "../../theme";
@@ -124,8 +127,11 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
             </select>
           </label>
 
-          <label
-            style={{
+          <SettingCheckbox
+            setting={settingFor("showQrCode")}
+            checked={printQr}
+            onChange={setPrintQr}
+            labelStyle={{
               display: "flex",
               gap: 8,
               alignItems: "center",
@@ -133,10 +139,7 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
               color: THEME.textMuted,
               padding: "0 6px",
             }}
-          >
-            <input type="checkbox" checked={printQr} onChange={(e) => setPrintQr(e.target.checked)} />
-            Show QR code on printed scorecards
-          </label>
+          />
 
           <button
   style={styles.smallBtn}
@@ -228,6 +231,9 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
 
           {/* Multi-Round setup */}
           <RoundsSection openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} />
+
+          {/* Any setting in the settings list without a screen of its own (nothing shows while there are none) */}
+          <MoreSettingsSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
 
           {/* Danger Zone — every irreversible action lives here, away from routine buttons */}
           <DangerZoneSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />

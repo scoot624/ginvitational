@@ -1,9 +1,13 @@
 import { useEffect, useState } from "react";
 import { AdminSection } from "../../components/AdminSection";
 import { useEventDataContext } from "../../hooks/eventDataContext";
+import { settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { styles } from "../../theme";
+import { SettingText } from "./SettingControl";
+
+const NAME = settingFor("eventName");
 
 // Admin → Event Name: edit the tournament name shown on Home, the nav, print scorecards and the browser tab.
 
@@ -19,7 +23,7 @@ export function EventNameSection({ adminOn, eventName, openAdminSection, setOpen
 
   async function saveEventName() {
     if (!adminOn) return alert("Admin only.");
-    const name = eventNameDraft.trim() || "The Ginvitational";
+    const name = eventNameDraft.trim() || NAME.default;
     setEventNameMsg("Saving…");
 
     const { error } = await supabase
@@ -44,22 +48,22 @@ export function EventNameSection({ adminOn, eventName, openAdminSection, setOpen
 
   return (
           <AdminSection
-            title="Event Name"
+            title={NAME.label}
             subtitle={eventName || "Not set"}
             open={openAdminSection === "eventName"}
             onToggle={() => setOpenAdminSection((k) => (k === "eventName" ? null : "eventName"))}
           >
-            <div style={styles.helpText}>Shown on Home, the top nav, print scorecards, and the browser tab.</div>
+            <div style={styles.helpText}>{NAME.note}</div>
 
             <div style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap" }}>
-              <input
+              <SettingText
+                setting={NAME}
                 style={{ ...styles.input, flex: 1, minWidth: 200 }}
                 value={eventNameDraft}
-                onChange={(e) => {
-                  setEventNameDraft(e.target.value);
+                onChange={(v) => {
+                  setEventNameDraft(v);
                   setEventNameMsg("");
                 }}
-                placeholder="The Ginvitational"
               />
               <button style={styles.bigBtn} onClick={saveEventName}>
                 Save
