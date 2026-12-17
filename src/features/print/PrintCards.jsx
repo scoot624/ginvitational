@@ -9,8 +9,9 @@ import { clampInt, hcpLabel, lastName, surname } from "../../lib/golf";
 import { buildPrintCards, handicapRules, teamCardLayout } from "../../lib/printCards";
 import { formatTeeTime } from "../../lib/teeSheet";
 import { FONT_DISPLAY } from "../../theme";
+import { QrBlock } from "./QrBlock";
 
-export function PrintTwoUpScorecards({ foursomes, players, foursomePlayers, gameTeams, gameTeamMembers, eventName, logoSrc, game, fieldOffset }) {
+export function PrintTwoUpScorecards({ foursomes, players, foursomePlayers, gameTeams, gameTeamMembers, eventName, logoSrc, game, fieldOffset, showQr = true }) {
   const cards = buildPrintCards({ foursomes, players, foursomePlayers, game, gameTeams, gameTeamMembers, fieldOffset });
 
   // Everyone starting on the same hole (just different tee times) → the tee
@@ -28,10 +29,10 @@ export function PrintTwoUpScorecards({ foursomes, players, foursomePlayers, game
   const teamPages = pairUp(cards.filter((c) => c.kind === "team"));
   const groupPages = pairUp(cards.filter((c) => c.kind !== "team"));
   const teamCard = (card) => (
-    <PrintTeamCard card={card} showTeeTime={showTeeTime} eventName={eventName} logoSrc={logoSrc} game={game} fieldOffset={fieldOffset} />
+    <PrintTeamCard card={card} showTeeTime={showTeeTime} eventName={eventName} logoSrc={logoSrc} game={game} fieldOffset={fieldOffset} showQr={showQr} />
   );
   const groupCard = (card) => (
-    <PrintOneGroupCard f={card.f} members={card.members} showTeeTime={showTeeTime} eventName={eventName} logoSrc={logoSrc} game={game} fieldOffset={fieldOffset} />
+    <PrintOneGroupCard f={card.f} members={card.members} showTeeTime={showTeeTime} eventName={eventName} logoSrc={logoSrc} game={game} fieldOffset={fieldOffset} showQr={showQr} />
   );
 
   return (
@@ -58,7 +59,7 @@ export function PrintTwoUpScorecards({ foursomes, players, foursomePlayers, game
 }
 
 /** Title, group / team details and logo at the top of a card. `teamLabel` adds a "Team:" line; `note` adds a small grey line. */
-function CardHeader({ f, showTeeTime, eventName, logoSrc, game, offset, teamLabel, note }) {
+function CardHeader({ f, showTeeTime, eventName, logoSrc, game, offset, teamLabel, note, showQr }) {
   const g = f || {};
   return (
     <div style={ps.headerRow}>
@@ -100,13 +101,17 @@ function CardHeader({ f, showTeeTime, eventName, logoSrc, game, offset, teamLabe
         </div>
       </div>
 
-      <img src={logoSrc} alt="" style={ps.logo} />
+      <div style={ps.headerSide}>
+        {showQr && g.code ? <QrBlock code={g.code} size={QR_SIZE} /> : null}
+        <img src={logoSrc} alt="" style={ps.logo} />
+      </div>
     </div>
   );
 }
 
 /** The group code row at the bottom of a card (it is what opens the group on the Enter Scores screen). */
-function CardFooter({ f }) {
+function CardFooter({ f, showQr }) {
+  if (showQr && f && f.code) return null; // the written code is printed with the QR code instead
   return (
     <div style={ps.bottomRow}>
       <div style={ps.bottomInner}>
@@ -124,10 +129,11 @@ function CardFooter({ f }) {
  * write down (what the rows are is worked out in lib/printCards teamCardLayout). Greyed cells are holes a row doesn't
  * apply to; dots mark handicap strokes; the Out / In / Total columns sit where they do on the Leaderboard.
  */
-export function PrintTeamCard({ card, showTeeTime, eventName, logoSrc, game, fieldOffset }) {
+export function PrintTeamCard({ card, showTeeTime, eventName, logoSrc, game, fieldOffset, showQr = true }) {
   const layout = teamCardLayout(card);
   const rules = handicapRules({ game, members: card.members, fieldOffset });
   const g = card.f || {};
+  const qrOn = !!(showQr && g.code); // the QR code (with the written code under it) sits in the header
   const who = (p) => `${surname(p.name)} (${hcpLabel(p.handicap)})`;
   const dotStr = (k) => (k > 0 ? "•".repeat(k) : k < 0 ? "+".repeat(-k) : "");
 
@@ -171,7 +177,10 @@ export function PrintTeamCard({ card, showTeeTime, eventName, logoSrc, game, fie
             </div>
           ) : null}
         </div>
-        <img src={logoSrc} alt="" style={ps.wideLogo} />
+        <div style={ps.wideSide}>
+          {qrOn ? <QrBlock code={g.code} size={QR_SIZE} /> : null}
+          <img src={logoSrc} alt="" style={ps.wideLogo} />
+        </div>
       </div>
 
       <table style={ps.wideTable}>
@@ -238,10 +247,12 @@ export function PrintTeamCard({ card, showTeeTime, eventName, logoSrc, game, fie
           <span>Player's signature</span>
           <span style={ps.signLine} />
         </div>
-        <div style={ps.signCode}>
-          <b>Group Code</b>{" "}
-          <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" }}>{g.code || ""}</span>
-        </div>
+        {qrOn ? null : (
+          <div style={ps.signCode}>
+            <b>Group Code</b>{" "}
+            <span style={{ fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace" }}>{g.code || ""}</span>
+          </div>
+        )}
       </div>
 
       {/* the marker's own strip, kept apart from the players' scores: a single row of boxes lining up with the holes above */}
@@ -268,7 +279,7 @@ export function PrintTeamCard({ card, showTeeTime, eventName, logoSrc, game, fie
   );
 }
 
-export function PrintOneGroupCard({ f, members, showTeeTime, eventName, logoSrc, game, fieldOffset }) {
+export function PrintOneGroupCard({ f, members, showTeeTime, eventName, logoSrc, game, fieldOffset, showQr = true }) {
   const cols = [0, 1, 2, 3].map((i) => members[i] || null);
   const offset = clampInt(fieldOffset, 0);
 
@@ -331,6 +342,7 @@ export function PrintOneGroupCard({ f, members, showTeeTime, eventName, logoSrc,
         logoSrc={logoSrc}
         game={game}
         offset={offset}
+        showQr={showQr}
         note={hasSharedHoles ? "Scramble / alternate-shot holes aren't dot-marked — allocate by the team's blended handicap." : null}
       />
 
@@ -390,10 +402,12 @@ export function PrintOneGroupCard({ f, members, showTeeTime, eventName, logoSrc,
       </table>
 
       {/* Bottom code row */}
-      <CardFooter f={f} />
+      <CardFooter f={f} showQr={showQr} />
     </div>
   );
 }
+
+const QR_SIZE = 56; // px, printed at 100%: about 0.58in, each square about 0.4mm
 
 const ps = {
   // Laid out for ONE landscape sheet holding two cards side by side (see the
@@ -411,7 +425,7 @@ const ps = {
   wideTitle: { fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 600, lineHeight: 1.1, letterSpacing: -0.2 },
   wideRules: { fontSize: 9, lineHeight: 1.3, marginTop: 3 },
   wideMeta: { fontSize: 10.5, lineHeight: 1.3, marginTop: 2 },
-  wideSide: { flex: "none", display: "flex", alignItems: "center", gap: 10 },
+  wideSide: { flex: "none", display: "flex", alignItems: "flex-start", gap: 12 },
   wideLogo: { flex: "none", display: "block", height: 62, width: "auto", maxWidth: 110, objectFit: "contain" },
   wideCode: { fontSize: 10.5, whiteSpace: "nowrap" },
   wideTable: { width: "100%", borderCollapse: "collapse", tableLayout: "fixed" },
@@ -443,6 +457,7 @@ const ps = {
 
   // Header
   headerRow: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
+  headerSide: { flex: "none", display: "flex", alignItems: "flex-start", gap: 12 },
   title: { fontFamily: FONT_DISPLAY, fontSize: 26, fontWeight: 600, lineHeight: 1.1, letterSpacing: -0.2, textAlign: "left" },
   // ~76px tall = the height of the title + group details beside it.
   // An uploaded logo can be any shape, so cap its width and fit it inside the box.

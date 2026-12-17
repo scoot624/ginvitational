@@ -18,7 +18,7 @@ import { THEME, styles } from "../../theme";
 
 // The Admin screen: the passcode gate, the top buttons, and the sections.
 
-export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdminOn, setTab, printGame, setPrintGameId, logoSrc, setPrintAllOn, phoneSetupOn, eventName, setPhoneSetupOn, isWide, openAdminSection, setOpenAdminSection, tagline, customLogo, setMultiRoundEnabled, setRoundActive, newRoundLabel, setNewRoundLabel, createRound, roundsMsg, deleteGame, deleteRound, discardUnsentScores }) {
+export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdminOn, setTab, printGame, setPrintGameId, logoSrc, setPrintAllOn, printQr, setPrintQr, phoneSetupOn, eventName, setPhoneSetupOn, isWide, openAdminSection, setOpenAdminSection, tagline, customLogo, setMultiRoundEnabled, setRoundActive, newRoundLabel, setNewRoundLabel, createRound, roundsMsg, deleteGame, deleteRound, discardUnsentScores }) {
   const {
     lastLoadErrors,
     lastLoadAt,
@@ -122,6 +122,20 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
                   </option>
                 ))}
             </select>
+          </label>
+
+          <label
+            style={{
+              display: "flex",
+              gap: 8,
+              alignItems: "center",
+              fontSize: 12,
+              color: THEME.textMuted,
+              padding: "0 6px",
+            }}
+          >
+            <input type="checkbox" checked={printQr} onChange={(e) => setPrintQr(e.target.checked)} />
+            Show QR code on printed scorecards
           </label>
 
           <button
