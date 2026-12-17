@@ -3,9 +3,12 @@ import { AdminSection } from "../../components/AdminSection";
 import { BrandingSetupNotice } from "../../components/SetupNotices";
 import { useEventDataContext } from "../../hooks/eventDataContext";
 import { fileToLogoDataUrl } from "../../lib/branding";
+import { settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { styles } from "../../theme";
+
+const LOGO = settingFor("logo");
 
 // Admin → Logo: upload a new main logo, or go back to the built-in one.
 
@@ -52,15 +55,12 @@ export function LogoSection({ adminOn, customLogo, openAdminSection, setOpenAdmi
 
   return (
           <AdminSection
-            title="Logo"
+            title={LOGO.label}
             subtitle={customLogo ? "Custom logo" : "Default logo"}
             open={openAdminSection === "logo"}
             onToggle={() => setOpenAdminSection((k) => (k === "logo" ? null : "logo"))}
           >
-            <div style={styles.helpText}>
-              Your main logo — shown on the Home screen, the printed scorecards, and as the browser tab icon. Any
-              image works; it's resized automatically. A PNG with a transparent background looks best.
-            </div>
+            <div style={styles.helpText}>{LOGO.note}</div>
 
             {!brandingReady ? (
               <BrandingSetupNotice />

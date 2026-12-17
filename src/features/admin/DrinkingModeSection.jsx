@@ -4,20 +4,27 @@ import { useEffect, useState } from "react";
 import { AdminSection } from "../../components/AdminSection";
 import { DrinkingSetupNotice } from "../../components/SetupNotices";
 import { useEventDataContext } from "../../hooks/eventDataContext";
-import { describeDrinking, normalizeDrinking } from "../../lib/drinks";
+import { DRINKING_DEFAULTS, describeDrinking, normalizeDrinking } from "../../lib/drinks";
+import { listChoices, settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { THEME, styles } from "../../theme";
+import { SettingCheckbox, SettingNumber } from "./SettingControl";
+
+const ENABLED = settingFor("drinkingEnabled");
+const MIN_DRINKS = settingFor("minDrinks");
+const CREDIT_PER_DRINK = settingFor("creditPerDrink");
+const MAX_DRINKS = settingFor("maxDrinks");
 
 export function DrinkingModeSection({ adminOn, openAdminSection, setOpenAdminSection }) {
   const { drinking, drinkingSaved, drinkingReady, loadAppSettings } = useEventDataContext();
 
   // Typed values stay as text while editing; they are tidied into whole numbers on save.
-  const [enabled, setEnabled] = useState(false);
-  const [variant, setVariant] = useState("min");
-  const [minDrinks, setMinDrinks] = useState("4");
-  const [creditPerDrink, setCreditPerDrink] = useState("1");
-  const [maxDrinks, setMaxDrinks] = useState("3");
+  const [enabled, setEnabled] = useState(DRINKING_DEFAULTS.enabled);
+  const [variant, setVariant] = useState(DRINKING_DEFAULTS.variant);
+  const [minDrinks, setMinDrinks] = useState(String(DRINKING_DEFAULTS.minDrinks));
+  const [creditPerDrink, setCreditPerDrink] = useState(String(DRINKING_DEFAULTS.creditPerDrink));
+  const [maxDrinks, setMaxDrinks] = useState(String(DRINKING_DEFAULTS.maxDrinks));
   const [msg, setMsg] = useState("");
 
   // Keep the form in step with what is saved (on load, and after a save).
@@ -93,65 +100,53 @@ export function DrinkingModeSection({ adminOn, openAdminSection, setOpenAdminSec
             scores are never changed, and with this off the app works exactly as before.
           </div>
 
-          <label style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontSize: 15 }}>
-            <input
-              type="checkbox"
-              style={{ width: 22, height: 22 }}
-              checked={enabled}
-              onChange={(e) => {
-                setEnabled(e.target.checked);
-                setMsg("");
-              }}
-            />
-            Turn on Drinking Mode for this event
-          </label>
+          <SettingCheckbox
+            setting={ENABLED}
+            labelStyle={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontSize: 15 }}
+            inputStyle={{ width: 22, height: 22 }}
+            checked={enabled}
+            onChange={(v) => {
+              setEnabled(v);
+              setMsg("");
+            }}
+          />
 
           {enabled && (
             <>
               <div style={{ display: "grid", gap: 8 }}>
-                {choice("min", "Minimum Drinks", "Each player should reach a minimum by the end of the round. Players who fall short are flagged. Scores are not affected.")}
-                {choice("credit", "Stroke Credit", "Each logged drink takes strokes off that player's net score on the hole where it was logged, up to a maximum.")}
+                {listChoices("drinkingVariant").map((c) => choice(c.value, c.label, c.description))}
               </div>
 
               {variant === "min" ? (
-                <label style={styles.label}>
-                  Minimum drinks each player should reach
-                  <input
+                <SettingNumber
+                  setting={MIN_DRINKS}
+                  style={field}
+                  value={minDrinks}
+                  onChange={(v) => {
+                    setMinDrinks(v);
+                    setMsg("");
+                  }}
+                />
+              ) : (
+                <div style={{ display: "grid", gap: 10, gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
+                  <SettingNumber
+                    setting={CREDIT_PER_DRINK}
                     style={field}
-                    inputMode="numeric"
-                    value={minDrinks}
-                    onChange={(e) => {
-                      setMinDrinks(e.target.value.replace(/[^\d]/g, "").slice(0, 2));
+                    value={creditPerDrink}
+                    onChange={(v) => {
+                      setCreditPerDrink(v);
                       setMsg("");
                     }}
                   />
-                </label>
-              ) : (
-                <div style={{ display: "grid", gap: 10, gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
-                  <label style={styles.label}>
-                    Strokes removed per drink
-                    <input
-                      style={field}
-                      inputMode="numeric"
-                      value={creditPerDrink}
-                      onChange={(e) => {
-                        setCreditPerDrink(e.target.value.replace(/[^\d]/g, "").slice(0, 2));
-                        setMsg("");
-                      }}
-                    />
-                  </label>
-                  <label style={styles.label}>
-                    Most drinks that count per player
-                    <input
-                      style={field}
-                      inputMode="numeric"
-                      value={maxDrinks}
-                      onChange={(e) => {
-                        setMaxDrinks(e.target.value.replace(/[^\d]/g, "").slice(0, 2));
-                        setMsg("");
-                      }}
-                    />
-                  </label>
+                  <SettingNumber
+                    setting={MAX_DRINKS}
+                    style={field}
+                    value={maxDrinks}
+                    onChange={(v) => {
+                      setMaxDrinks(v);
+                      setMsg("");
+                    }}
+                  />
                 </div>
               )}
             </>

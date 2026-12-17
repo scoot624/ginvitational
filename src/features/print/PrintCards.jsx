@@ -7,6 +7,7 @@ import { STROKE_INDEX, strokesOnHole } from "../../lib/course";
 import { isSharedBallFormat } from "../../lib/gameConfig";
 import { clampInt, hcpLabel, lastName, surname } from "../../lib/golf";
 import { buildPrintCards, handicapRules, teamCardLayout } from "../../lib/printCards";
+import { settingDefault } from "../../lib/settingsRegistry";
 import { formatTeeTime } from "../../lib/teeSheet";
 import { FONT_DISPLAY } from "../../theme";
 import { QrBlock } from "./QrBlock";
@@ -64,7 +65,7 @@ function CardHeader({ f, showTeeTime, eventName, logoSrc, game, offset, teamLabe
   return (
     <div style={ps.headerRow}>
       <div style={{ flex: "1 1 0", minWidth: 0 }}>
-        <div style={ps.title}>{eventName || "The Ginvitational"}</div>
+        <div style={ps.title}>{eventName || settingDefault("eventName")}</div>
 
         {/* Meta block */}
         <div style={ps.metaBlock}>
@@ -163,7 +164,7 @@ export function PrintTeamCard({ card, showTeeTime, eventName, logoSrc, game, fie
     <div style={tight ? { ...ps.wideCard, padding: "16px 10px 10px" } : ps.wideCard}>
       <div style={ps.wideHeader}>
         <div style={{ flex: "1 1 0", minWidth: 0 }}>
-          <div style={ps.wideTitle}>{eventName || "The Ginvitational"}</div>
+          <div style={ps.wideTitle}>{eventName || settingDefault("eventName")}</div>
           <div style={ps.wideMeta}>
             <b>Team:</b> {card.members.map(who).join(" / ")}
           </div>

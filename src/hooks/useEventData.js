@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildScoresByPlayer } from "../lib/gameCalc";
 import { creditMap, drinksForRound, normalizeDrinking } from "../lib/drinks";
+import { columnsSince, defaultAppSettings } from "../lib/settingsRegistry";
 import { clampInt } from "../lib/golf";
 import { buildLeaderboardRows } from "../lib/leaderboard";
 import { useDrinkLogging } from "./useDrinkLogging";
@@ -22,12 +23,7 @@ export function useEventData({ tab }) {
   const [games, setGames] = useState([]);
   const [gameTeams, setGameTeams] = useState([]);
   const [gameTeamMembers, setGameTeamMembers] = useState([]);
-  const [appSettings, setAppSettings] = useState({
-    multi_game_enabled: false,
-    multi_round_enabled: false,
-    event_name: "The Ginvitational",
-    handicap_basis: "course",
-  });
+  const [appSettings, setAppSettings] = useState(defaultAppSettings());
 
   // Multi-Round
   const [rounds, setRounds] = useState([]);
@@ -234,15 +230,18 @@ export function useEventData({ tab }) {
   }
 
   async function loadAppSettings() {
-    const baseCols = "id,multi_game_enabled,multi_round_enabled,event_name,handicap_basis,updated_at";
+    // which columns each one-time database change adds comes from the settings list (settingsRegistry.js)
+    const baseCols = ["id", ...columnsSince("base"), "updated_at"].join(",");
+    const brandingCols = columnsSince("0010").join(",");
+    const drinkingCols = columnsSince("0014").join(",");
 
     // Newer columns only exist once their one-time database change has been run (tagline + logo: 0010,
     // drinking: 0014). Ask for everything first and fall back step by step, so a missing column never
     // takes the whole app down.
     const attempts = [
-      { cols: `${baseCols},tagline,logo_data,drinking`, branding: true, drinking: true },
-      { cols: `${baseCols},tagline,logo_data`, branding: true, drinking: false },
-      { cols: `${baseCols},drinking`, branding: false, drinking: true },
+      { cols: `${baseCols},${brandingCols},${drinkingCols}`, branding: true, drinking: true },
+      { cols: `${baseCols},${brandingCols}`, branding: true, drinking: false },
+      { cols: `${baseCols},${drinkingCols}`, branding: false, drinking: true },
       { cols: baseCols, branding: false, drinking: false },
     ];
     let data = null;
@@ -262,14 +261,7 @@ export function useEventData({ tab }) {
     }
     setBrandingReady(used.branding);
     setDrinkingColumnReady(used.drinking);
-    setAppSettings(
-      data || {
-        multi_game_enabled: false,
-        multi_round_enabled: false,
-        event_name: "The Ginvitational",
-        handicap_basis: "course",
-      }
-    );
+    setAppSettings(data || defaultAppSettings());
     return { ok: true, where: "app_settings" };
   }
 

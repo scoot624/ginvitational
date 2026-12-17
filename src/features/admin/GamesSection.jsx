@@ -8,9 +8,13 @@ import { teamGroupsForSize, teamPool } from "../../lib/teamBuilder";
 import { FORMATS_BY_TEAM_SIZE, GAME_FORMAT_LABELS, GAME_FORMAT_TEAM_SIZE, GAME_PRESETS, SCRAMBLE_DEFAULT_PCTS, TEAM_SIZE_OPTIONS, isMatchFormat, isSharedBallFormat, segmentOption, segmentOptionsFor } from "../../lib/gameConfig";
 import { clampInt } from "../../lib/golf";
 import { HANDICAP_MODES } from "../../lib/matchPlay";
+import { settingFor } from "../../lib/settingsRegistry";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { THEME, styles } from "../../theme";
+import { SettingCheckbox } from "./SettingControl";
+
+const MULTI_GAME = settingFor("multiGame");
 
 // Admin → Games: the games running on the event, and the builder for new ones (including match play and its matches).
 
@@ -495,20 +499,10 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
             onToggle={() => setOpenAdminSection((k) => (k === "games" ? null : "games"))}
           >
 
-            <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, color: THEME.textMuted }}>
-              <input
-                type="checkbox"
-                checked={!!appSettings.multi_game_enabled}
-                onChange={(e) => setMultiGameEnabled(e.target.checked)}
-              />
-              Enable multiple games for this event
-            </label>
+            <SettingCheckbox setting={MULTI_GAME} checked={!!appSettings.multi_game_enabled} onChange={setMultiGameEnabled} />
 
             {!appSettings.multi_game_enabled && (
-              <div style={styles.helpText}>
-                Off by default. Every game below still works — lock/unlock, activate/deactivate, delete — this
-                just hides the "Add Game" builder until you need more than one game running at once.
-              </div>
+              <div style={styles.helpText}>{MULTI_GAME.note}</div>
             )}
 
             <div style={{ marginTop: 14, display: "grid", gap: 14 }}>

@@ -1,6 +1,10 @@
 import { AdminSection } from "../../components/AdminSection";
 import { useEventDataContext } from "../../hooks/eventDataContext";
-import { THEME, styles } from "../../theme";
+import { settingFor } from "../../lib/settingsRegistry";
+import { styles } from "../../theme";
+import { SettingCheckbox } from "./SettingControl";
+
+const MULTI_ROUND = settingFor("multiRound");
 
 // Admin → Rounds: turn on multiple rounds, add rounds, choose the active one.
 
@@ -21,21 +25,10 @@ export function RoundsSection({ openAdminSection, setOpenAdminSection, setMultiR
             open={openAdminSection === "rounds"}
             onToggle={() => setOpenAdminSection((k) => (k === "rounds" ? null : "rounds"))}
           >
-            <label style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13, color: THEME.textMuted }}>
-              <input
-                type="checkbox"
-                checked={!!appSettings.multi_round_enabled}
-                onChange={(e) => setMultiRoundEnabled(e.target.checked)}
-              />
-              Enable multiple rounds for this event
-            </label>
+            <SettingCheckbox setting={MULTI_ROUND} checked={!!appSettings.multi_round_enabled} onChange={setMultiRoundEnabled} />
 
             {!appSettings.multi_round_enabled ? (
-              <div style={styles.helpText}>
-                Off by default. This event runs one round, same as always. Turn this on for a 2-day/3-day event —
-                each round gets its own tee sheet import, and the Leaderboard gets an Overall total plus a tab per
-                round.
-              </div>
+              <div style={styles.helpText}>{MULTI_ROUND.note}</div>
             ) : (
               <div style={{ marginTop: 14, display: "grid", gap: 14 }}>
                 <div style={{ display: "grid", gap: 10 }}>

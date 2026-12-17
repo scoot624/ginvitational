@@ -1,6 +1,8 @@
 // Tagline and logo helpers.
 
-export const DEFAULT_TAGLINE = "Drink Good. Play Good. Do Good.";
+import { settingDefault, settingFor } from "./settingsRegistry";
+
+export const DEFAULT_TAGLINE = settingDefault("tagline");
 
 /** What an admin runs once in Supabase before the tagline/logo settings can be saved (same as migrations/0010). */
 export const BRANDING_SQL =
@@ -15,10 +17,11 @@ export const BRANDING_SQL =
  * Transparency is kept. Throws an Error with a plain-English message.
  */
 export async function fileToLogoDataUrl(file) {
+  const { maxFileMb, maxSidePx, minSidePx } = settingFor("logo").allowed;
   if (!file || !/^image\//.test(file.type)) {
     throw new Error("Please choose an image file (PNG, JPG, WebP or SVG).");
   }
-  if (file.size > 8 * 1024 * 1024) throw new Error("That image is over 8 MB — please pick a smaller one.");
+  if (file.size > maxFileMb * 1024 * 1024) throw new Error(`That image is over ${maxFileMb} MB — please pick a smaller one.`);
 
   const url = URL.createObjectURL(file);
   try {
@@ -31,7 +34,7 @@ export async function fileToLogoDataUrl(file) {
     const w0 = img.naturalWidth || 512; // an SVG with no size can report 0
     const h0 = img.naturalHeight || 512;
 
-    for (const maxDim of [640, 480, 320]) {
+    for (const maxDim of [maxSidePx, Math.round(maxSidePx * 0.75), minSidePx]) {
       const scale = Math.min(1, maxDim / Math.max(w0, h0));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(w0 * scale));
@@ -40,7 +43,7 @@ export async function fileToLogoDataUrl(file) {
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
       const dataUrl = canvas.toDataURL("image/png");
-      if (dataUrl.length <= 450_000 || maxDim === 320) return dataUrl;
+      if (dataUrl.length <= 450_000 || maxDim === minSidePx) return dataUrl;
     }
     throw new Error("Couldn't shrink that image enough — try a simpler one.");
   } finally {
