@@ -2,7 +2,7 @@ import { THEME, styles } from "../../theme";
 
 // Enter Scores, step 1: type your group code.
 
-export function CodeScreen({ setTab, visibleStatus, entryCode, setEntryCode, enterWithCode }) {
+export function CodeScreen({ setTab, visibleStatus, entryCode, setEntryCode, enterWithCode, codeMessage, opening }) {
 
   return (
           <div style={styles.card}>
@@ -19,6 +19,9 @@ export function CodeScreen({ setTab, visibleStatus, entryCode, setEntryCode, ent
             <div style={styles.helpText}>
               Enter your <b>6-character foursome code</b> to score your group.
             </div>
+
+            {opening ? <div style={{ ...styles.helpText, fontWeight: 800 }}>Opening your group…</div> : null}
+            {codeMessage ? <div style={{ marginTop: 10, fontSize: 14, fontWeight: 800, color: THEME.danger }}>{codeMessage}</div> : null}
 
             <div style={{ marginTop: 14, display: "grid", gap: 10, maxWidth: 520 }}>
               <input

@@ -20,6 +20,7 @@ import { PARS, STROKE_INDEX, netScoreForHole } from "./lib/course";
 import { buildScoresByPlayer, computeGameRows, mergeGameRowsAcrossRounds } from "./lib/gameCalc";
 import { isMatchFormat, isSharedBallFormat } from "./lib/gameConfig";
 import { clampInt } from "./lib/golf";
+import { codeFromSearch, withoutCodeParam } from "./lib/qr";
 import { creditMap, drinksForRound } from "./lib/drinks";
 import { computeDrinkEvents } from "./lib/drinkEvents";
 import { buildLeaderboardRows } from "./lib/leaderboard";
@@ -31,9 +32,17 @@ import { THEME, styles } from "./theme";
 
 /* ---------- Phone setup ("Build on my phone") helpers: pure, no React ---------- */
 
+// "Show QR code on printed scorecards": remembered on the device that prints, on unless it was turned off.
+const PRINT_QR_KEY = "ginv.printQr";
+// A scanned scorecard opens the app at /?code=XXXXXX. Read once, before anything else, so the first screen can be the code screen.
+const LINK_BAD_CODE = "That code didn't work. Enter it below.";
+
 export default function App() {
   const isWide = useMediaQuery("(min-width: 820px)"); // 2-column Admin on tablets/desktops
-  const [tab, setTab] = useState("home"); // home | leaderboard | code | enter | admin | broadcast
+  const [linkCode] = useState(() => (typeof window === "undefined" ? null : codeFromSearch(window.location.search)));
+  const [tab, setTab] = useState(linkCode !== null ? "code" : "home"); // home | leaderboard | code | enter | admin | broadcast
+  const [linkOpening, setLinkOpening] = useState(linkCode !== null); // true until the scanned code has been tried
+  const [codeMessage, setCodeMessage] = useState(""); // shown on the code screen when a scanned code didn't work
   const data = useEventData({ tab }); // shared with every screen through EventDataContext
   const {
     drinkLog,
@@ -62,6 +71,7 @@ export default function App() {
     loadAppSettings,
     loadBroadcast,
     initialLoad,
+    lastLoadAt,
     fieldOffset,
     leaderboardRows,
     playersById,
@@ -86,6 +96,21 @@ export default function App() {
   const [adminPin, setAdminPin] = useState("");
   const [adminOn, setAdminOn] = useState(false);
   const [printAllOn, setPrintAllOn] = useState(false);
+  const [printQr, setPrintQrState] = useState(() => {
+    try {
+      return localStorage.getItem(PRINT_QR_KEY) !== "off";
+    } catch {
+      return true;
+    }
+  });
+  function setPrintQr(on) {
+    setPrintQrState(on);
+    try {
+      localStorage.setItem(PRINT_QR_KEY, on ? "on" : "off");
+    } catch {
+      /* the choice just isn't remembered */
+    }
+  }
   // Which active game's handicap rule the printed scorecards should match.
   // Defaults to the same game the Leaderboard defaults to (the first active
   // game, by sort order) — see `printGame` below.
@@ -127,6 +152,21 @@ export default function App() {
   window.addEventListener("afterprint", handler);
   return () => window.removeEventListener("afterprint", handler);
 }, []);
+
+  // Opened from a scanned scorecard (/?code=XXXXXX): once the event data has loaded, go straight to that group using the same
+  // code check as typing it, then take the code out of the address bar so it isn't copied or shared by accident.
+  const linkTriedRef = useRef(false);
+  useEffect(() => {
+    if (linkCode === null || linkTriedRef.current || !lastLoadAt) return;
+    linkTriedRef.current = true;
+    try {
+      window.history.replaceState(null, "", withoutCodeParam(window.location.href));
+    } catch {
+      /* the address just keeps the code */
+    }
+    enterWithCode(linkCode).finally(() => setLinkOpening(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastLoadAt]);
 
   // Event name, editable from Admin — shown on Home, the top nav, print
   // scorecards, and the browser tab title.
@@ -597,9 +637,24 @@ export default function App() {
     return { ok: true };
   }
 
-  async function enterWithCode() {
-    const code = entryCode.trim().toUpperCase();
-    if (code.length !== 6) return alert("Enter a 6-character code.");
+  /**
+   * Opens Enter Scores for the group with this code. Called with no argument it uses the typed code and answers problems
+   * with a pop-up. Called with a code (a scanned QR code / link) it tries that one, and a problem is shown as a short
+   * message on the code screen instead.
+   */
+  async function enterWithCode(fromLink) {
+    const linked = typeof fromLink === "string";
+    const fail = (popupText, linkText) => {
+      if (linked) {
+        setCodeMessage(linkText || popupText);
+        setTab("code");
+      } else {
+        alert(popupText);
+      }
+    };
+    setCodeMessage("");
+    const code = (linked ? fromLink : entryCode).trim().toUpperCase();
+    if (code.length !== 6) return fail("Enter a 6-character code.", LINK_BAD_CODE);
 
     const { data: f, error } = await supabase
       .from("foursomes")
@@ -609,22 +664,15 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      alert(`Error checking code: ${errToText(error)}`);
-      return;
+      return fail(`Error checking code: ${errToText(error)}`, `Couldn't check that code (${errToText(error)}). Enter it below.`);
     }
-    if (!f) {
-      alert("Code not found.");
-      return;
-    }
+    if (!f) return fail("Code not found.", LINK_BAD_CODE);
 
     const memberRows = foursomePlayers.filter((fp) => fp.foursome_id === f.id);
     const memberIds = memberRows.map((x) => x.player_id);
     const memberPlayers = players.filter((p) => memberIds.includes(p.id));
 
-    if (memberPlayers.length === 0) {
-      alert("This foursome has no players assigned yet.");
-      return;
-    }
+    if (memberPlayers.length === 0) return fail("This foursome has no players assigned yet.");
 
     setActiveFoursome(f);
     setActivePlayers(memberPlayers);
@@ -857,7 +905,7 @@ export default function App() {
         {tab === "home" && <HomeScreen logoSrc={logoSrc} eventName={eventName} customLogo={customLogo} tagline={tagline} setTab={setTab} />}
 
         {/* CODE GATE SCREEN (enter scores) */}
-        {tab === "code" && <CodeScreen setTab={setTab} visibleStatus={visibleStatus} entryCode={entryCode} setEntryCode={setEntryCode} enterWithCode={enterWithCode} />}
+        {tab === "code" && <CodeScreen setTab={setTab} visibleStatus={visibleStatus} entryCode={entryCode} setEntryCode={setEntryCode} enterWithCode={() => enterWithCode()} codeMessage={codeMessage} opening={linkOpening} />}
 
         {/* TOP NAV (all non-home pages) */}
         {tab !== "home" && tab !== "code" && (
@@ -952,7 +1000,7 @@ export default function App() {
         {tab === "enter" && <EnterScoresScreen activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursome} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} roundComplete={roundComplete} setRoundComplete={setRoundComplete} saveHoleThenNavigate={saveHoleThenNavigate} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} holeInputs={holeInputs} setHoleInputs={setHoleInputs} />}
 
     {/* ADMIN */}
-    {tab === "admin" && <AdminScreen adminOn={adminOn} adminPin={adminPin} setAdminPin={setAdminPin} enterAdmin={enterAdmin} setAdminOn={setAdminOn} setTab={setTab} printGame={printGame} setPrintGameId={setPrintGameId} logoSrc={logoSrc} setPrintAllOn={setPrintAllOn} phoneSetupOn={phoneSetupOn} eventName={eventName} setPhoneSetupOn={setPhoneSetupOn} isWide={isWide} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} tagline={tagline} customLogo={customLogo} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />}
+    {tab === "admin" && <AdminScreen adminOn={adminOn} adminPin={adminPin} setAdminPin={setAdminPin} enterAdmin={enterAdmin} setAdminOn={setAdminOn} setTab={setTab} printGame={printGame} setPrintGameId={setPrintGameId} logoSrc={logoSrc} setPrintAllOn={setPrintAllOn} printQr={printQr} setPrintQr={setPrintQr} phoneSetupOn={phoneSetupOn} eventName={eventName} setPhoneSetupOn={setPhoneSetupOn} isWide={isWide} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} tagline={tagline} customLogo={customLogo} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />}
 
         {/* Router fallback */}
         {tab === "enter" && !activeFoursome && (
@@ -977,6 +1025,7 @@ export default function App() {
     logoSrc={logoSrc}
     game={printGame}
     fieldOffset={fieldOffset}
+    showQr={printQr}
   />
 )}
 </div>
