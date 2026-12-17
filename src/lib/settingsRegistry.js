@@ -236,6 +236,9 @@ export function listLabel(key, value) {
 /** The most digits a number setting can take, for limiting what is typed (99 -> 2). */
 export const numberDigits = (key) => String(numberLimits(key).max).length;
 
+/** The settings a workbook can set: saved with the event, and a plain value (so not the logo image, and not a per-device choice). */
+export const workbookSettings = () => SETTINGS.filter((s) => s.scope === "event" && s.storage.kind !== "browser" && s.type !== "image");
+
 // ------------------------------------------------------------------------------------------------------------------
 // The app_settings table
 

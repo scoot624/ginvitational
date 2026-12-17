@@ -3,10 +3,12 @@
 import { clampInt } from "../../lib/golf";
 import { supabase } from "../../lib/supabase";
 import { excelTimeToDbTime, fullNameFromRow } from "../../lib/teeSheet";
-import { errToText, makeCode } from "../../lib/util";
+import { CODE_LENGTH, cleanCode, errToText, makeCode } from "../../lib/util";
 
 // `app` = what the writer needs from the running app: the current `foursomes` and the `initialLoad` that refreshes everything afterwards.
-export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { replace, targetRoundId, say }) {
+// Optional sheet column `code`: a group's own access code (blank keeps / makes a random one). `moveExisting` (used by the workbook
+// upload): a player who is already in a different group of this round is moved to the group the sheet puts them in.
+export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { replace, targetRoundId, say, moveExisting = false }) {
   try {
     // Optional wipe (you have this checkbox already) — scoped to this round only,
     // so re-importing for one round never touches another round's foursomes.
@@ -146,9 +148,11 @@ export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { repl
         const rawStart = Number(r.starting_hole);
         const safeStart = rawStart >= 1 && rawStart <= 18 ? Math.trunc(rawStart) : 1;
 
+        const typedCode = cleanCode(r.code);
         groupMeta.set(group_name.toLowerCase(), {
           tee_time: excelTimeToDbTime(r.tee_time),
           starting_hole: safeStart,
+          code: typedCode.length === CODE_LENGTH ? typedCode : null,
         });
       }
     }
@@ -179,8 +183,10 @@ export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { repl
       let created = null;
       const meta = groupMeta.get(key) || {};
 
-      for (let tries = 0; tries < 10 && !created; tries++) {
-        const code = makeCode(6);
+      // a code typed in the sheet is tried once as it is; otherwise a random one (retried if it happens to clash)
+      const wantedCode = meta.code || null;
+      for (let tries = 0; tries < (wantedCode ? 1 : 10) && !created; tries++) {
+        const code = wantedCode || makeCode(6);
         const res = await supabase
           .from("foursomes")
           .insert({
@@ -197,11 +203,31 @@ export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { repl
       }
 
       if (!created) {
-        say(`Could not create foursome "${group_name}". (RLS / code unique / schema issue)`);
+        say(
+          wantedCode
+            ? `Could not create group "${group_name}" with the code ${wantedCode}. Is that code already used?`
+            : `Could not create foursome "${group_name}". (RLS / code unique / schema issue)`
+        );
         return false;
       }
 
       newFoursomes += 1;
+    }
+
+    // a code typed in the sheet for a group that already exists replaces its code
+    let changedCodes = 0;
+    for (const group_name of groupsNeeded) {
+      const key = group_name.toLowerCase();
+      const existing = foursomeByGroup.get(key);
+      const wanted = (groupMeta.get(key) || {}).code;
+      if (!existing || !wanted || String(existing.code).toUpperCase() === wanted) continue;
+      const upd = await supabase.from("foursomes").update({ code: wanted }).eq("id", existing.id);
+      if (upd.error) {
+        console.error(upd.error);
+        say(`Could not change the code of "${group_name}" to ${wanted}: ${errToText(upd.error)}`);
+        return false;
+      }
+      changedCodes += 1;
     }
 
     // Re-read foursomes (fresh IDs), scoped to this round
@@ -253,6 +279,24 @@ export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { repl
       assignmentInserts.push({ foursome_id: fid, player_id: pid });
     }
 
+    // Workbook upload: someone already in another group of this round moves to the group the sheet puts them in
+    let moved = 0;
+    if (moveExisting) {
+      const thisRound = new Set(foursomeIdByGroup.values());
+      for (const ins of assignmentInserts) {
+        for (const fp of existingAssign.data || []) {
+          if (fp.player_id !== ins.player_id || fp.foursome_id === ins.foursome_id || !thisRound.has(fp.foursome_id)) continue;
+          const del = await supabase.from("foursome_players").delete().eq("foursome_id", fp.foursome_id).eq("player_id", fp.player_id);
+          if (del.error) {
+            console.error(del.error);
+            say(`Error moving a player to a new group: ${errToText(del.error)}`);
+            return false;
+          }
+          moved += 1;
+        }
+      }
+    }
+
     if (assignmentInserts.length) {
       const insFP = await supabase.from("foursome_players").insert(assignmentInserts);
       if (insFP.error) {
@@ -266,7 +310,9 @@ export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { repl
     await initialLoad();
 
     say(
-      `Import complete ✅ New players: ${missingPlayers.length} • Updated players: ${updatedPlayers.length} • New foursomes: ${newFoursomes} • New assignments: ${assignmentInserts.length}`
+      `Import complete ✅ New players: ${missingPlayers.length} • Updated players: ${updatedPlayers.length} • New foursomes: ${newFoursomes} • New assignments: ${assignmentInserts.length}` +
+        (changedCodes ? ` • Changed codes: ${changedCodes}` : "") +
+        (moved ? ` • Moved between groups: ${moved}` : "")
     );
     return true;
   } catch (e) {
