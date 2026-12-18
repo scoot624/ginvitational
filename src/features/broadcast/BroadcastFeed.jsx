@@ -18,6 +18,7 @@ const BROADCAST_KIND = {
   war: { label: "Lead battle", emoji: "⚔️", accent: "#7A4E8C" },
   hotgroup: { label: "Hot group", emoji: "🌶️", accent: "#E0732B" },
   recap: { label: "Recap", emoji: "⛳", accent: "#4E5C54" },
+  top5: { label: "Top 5", emoji: "🏅", accent: "#B08A2E" },
   roundup: { label: "Roundup", emoji: "📣", accent: "#4E5C54" },
   // Drinking Mode
   drink_logged: { label: "Drink logged", emoji: "🍺", accent: "#B8862B" },
@@ -32,10 +33,14 @@ const BROADCAST_KIND = {
   drinkreport: { label: "Drink report", emoji: "📊", accent: "#4E5C54", big: true },
 };
 
+// Team cards ("team_leader", "team_swing", ...) look like the matching card for a player.
+const kindMeta = (kind) => BROADCAST_KIND[kind] || BROADCAST_KIND[String(kind || "").replace(/^team_/, "")];
+
 export function BroadcastIcon({ kind, height = "22px" }) {
-  if (kind === "leader" || kind === "champion") return <LeaderIcon height={height} />;
-  if (kind === "lex" || kind === "lexfinal") return <LastPlaceIcon height={height} />;
-  return <span style={{ fontSize: height, lineHeight: 1 }}>{BROADCAST_KIND[kind]?.emoji || "📣"}</span>;
+  const base = String(kind || "").replace(/^team_/, "");
+  if (base === "leader" || base === "champion") return <LeaderIcon height={height} />;
+  if (base === "lex" || base === "lexfinal") return <LastPlaceIcon height={height} />;
+  return <span style={{ fontSize: height, lineHeight: 1 }}>{kindMeta(kind)?.emoji || "📣"}</span>;
 }
 
 function timeAgo(ms, now) {
@@ -80,7 +85,7 @@ export function BroadcastFeed({ messages }) {
     <>
       {visible.map((m, i) => {
         const ms = new Date(m.created_at).getTime();
-        const meta = BROADCAST_KIND[m.kind] || { label: "Update", accent: THEME.borderStrong };
+        const meta = kindMeta(m.kind) || { label: "Update", accent: THEME.borderStrong };
         const heading = i === 0 || groups[i] !== groups[i - 1] ? groups[i] : null;
         return (
           <div key={m.id} style={{ display: "grid", gap: 8 }}>
