@@ -17,8 +17,10 @@ import { DEFAULT_TAGLINE } from "./lib/branding";
 import { SWING_WINDOW_MS, computeBroadcastEvents, planPosts, safeDedupeKey } from "./lib/broadcastEngine";
 import { ADMIN_PIN, ROUND_OVERALL } from "./lib/config";
 import { PARS, STROKE_INDEX, netScoreForHole } from "./lib/course";
-import { buildScoresByPlayer, computeGameRows, mergeGameRowsAcrossRounds } from "./lib/gameCalc";
-import { isMatchFormat, isSharedBallFormat } from "./lib/gameConfig";
+import { buildScoresByPlayer, computeGameRows } from "./lib/gameCalc";
+import { activeGamesOf, buildGameResults } from "./lib/gameResults";
+import { isMatchFormat, isSharedBallFormat, isTeamFormat } from "./lib/gameConfig";
+import { buildTeamHoleScores, computeTeamEvents } from "./lib/teamBroadcast";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
 import { readBrowserSetting, settingDefault, writeBrowserSetting } from "./lib/settingsRegistry";
@@ -254,50 +256,25 @@ export default function App() {
     return out;
   }, [games, matches, matchPlayers, playersById, scoresByRoundThenPlayer, creditByRound, foursomes, foursomePlayers, fieldOffset]);
 
+  // What the context holds for scoring a game (also what the Broadcast uses, so the two read the same numbers)
+  const gameCtxBase = useMemo(
+    () => ({ players, teams: gameTeams, teamMembersByTeam: teamMembersByTeamMap, playersById, PARS, STROKE_INDEX, fieldOffset }),
+    [players, gameTeams, teamMembersByTeamMap, playersById, fieldOffset]
+  );
+
+  // The Leaderboard's rows: for the round tab being looked at (or the Overall total). The rules live in lib/gameResults.
   const gameResults = useMemo(() => {
-    const activeGames = games.filter((g) => g.active);
-    const ctxBase = {
-      players,
-      teams: gameTeams,
-      teamMembersByTeam: teamMembersByTeamMap,
-      playersById,
-      PARS,
-      STROKE_INDEX,
-      fieldOffset,
-    };
-
     const roundSelection = selectedRoundId || activeRound?.id || null;
-
-    if (roundSelection === ROUND_OVERALL) {
-      return activeGames.map((game) => {
-        const perRoundRows = rounds.map((r) =>
-          computeGameRows(game, { ...ctxBase, scoresByPlayer: scoresByRoundThenPlayer.get(r.id) || new Map(), credit: creditByRound.get(r.id) })
-        );
-        return { game, rows: mergeGameRowsAcrossRounds(perRoundRows) };
-      });
-    }
-
-    const scoresByPlayer = roundSelection
-      ? scoresByRoundThenPlayer.get(roundSelection) || new Map()
-      : buildScoresByPlayer(scores); // rounds not loaded yet — fall back to unscoped
-
-    return activeGames.map((game) => ({
-      game,
-      rows: computeGameRows(game, { ...ctxBase, scoresByPlayer, credit: roundSelection ? creditByRound.get(roundSelection) : undefined }),
-    }));
+    return buildGameResults({ games, ctxBase: gameCtxBase, roundSelection, rounds, scoresByRoundThenPlayer, creditByRound, scores });
   }, [
     games,
-    gameTeams,
-    teamMembersByTeamMap,
-    players,
-    playersById,
+    gameCtxBase,
     rounds,
     scoresByRoundThenPlayer,
     creditByRound,
     selectedRoundId,
     activeRound,
     scores,
-    fieldOffset,
   ]);
 
   const scorecardPlayer = useMemo(() => {
@@ -338,7 +315,7 @@ export default function App() {
   const liveRef = useRef(null);
   const tickBusyRef = useRef(false);
   useEffect(() => {
-    liveRef.current = { leaderboardRows, scores, players, rounds, foursomes, foursomePlayers, broadcastMsgs, eventName, fieldOffset, drinksView, drinking };
+    liveRef.current = { leaderboardRows, scores, players, rounds, foursomes, foursomePlayers, broadcastMsgs, eventName, fieldOffset, drinksView, drinking, games, gameCtxBase, scoresByRoundThenPlayer, creditByRound };
   });
 
   async function insertBroadcastRows(rows) {
@@ -411,17 +388,71 @@ export default function App() {
       const prevRanks = new Map(prevRows.filter((r) => r.holesPlayed > 0).map((r) => [r.id, r.displayRank]));
       const fieldIds = new Set(startByPlayer.keys());
 
-      const events = computeBroadcastEvents({
-        now,
-        eventName: s.eventName,
-        roundId,
-        pars: PARS,
-        rows,
-        scoreTimes,
-        prevRanks,
-        fieldIds,
-        messages: s.broadcastMsgs,
-      });
+      // Which games are running decides who the cards are about. With no team game the Broadcast is exactly what it has
+      // always been. Once a team game is running it gets TEAM cards (one per team, with the Leaderboard's own totals), and the
+      // player-by-player cards carry on only if an individual game is running too. A locked game stays quiet.
+      const activeGames = activeGamesOf(s.games);
+      const teamGames = activeGames.filter((g) => isTeamFormat(g.format) && !g.locked);
+      const mixed = activeGames.some((g) => isTeamFormat(g.format));
+      const individualGame = activeGames.find((g) => (g.format === "individual_net" || g.format === "individual_gross") && !g.locked);
+      const runIndividual = !mixed || !!individualGame;
+      const multiGame = activeGames.length > 1;
+
+      const events = [];
+      if (runIndividual) {
+        const label = mixed && multiGame && individualGame ? individualGame.name : "";
+        const individual = computeBroadcastEvents({
+          now,
+          eventName: s.eventName,
+          roundId,
+          pars: PARS,
+          rows,
+          scoreTimes,
+          prevRanks,
+          fieldIds,
+          messages: s.broadcastMsgs,
+        });
+        events.push(...(label ? individual.map((e) => ({ ...e, text: `${label}: ${e.text}` })) : individual));
+      }
+
+      if (teamGames.length > 0) {
+        const results = buildGameResults({
+          games: s.games,
+          ctxBase: s.gameCtxBase,
+          roundSelection: roundId,
+          rounds: s.rounds,
+          scoresByRoundThenPlayer: s.scoresByRoundThenPlayer,
+          creditByRound: s.creditByRound,
+          scores: s.scores,
+        });
+        const roundScores = s.scoresByRoundThenPlayer.get(roundId) || new Map();
+        // the standings from a few minutes ago, worked out by the same scoring (only scores saved by then)
+        const earlier = buildScoresByPlayer(
+          s.scores.filter((sc) => new Date(sc.created_at).getTime() <= now - SWING_WINDOW_MS),
+          roundId
+        );
+        for (const { game, rows: gameRows } of results) {
+          if (!teamGames.some((g) => g.id === game.id)) continue;
+          const teamRows = gameRows.map((r) => ({ id: r.id, teamName: r.teamName, members: r.members, holesPlayed: r.holesPlayed, netToPar: r.toPar, displayRank: r.displayRank }));
+          const before = computeGameRows(game, { ...s.gameCtxBase, scoresByPlayer: earlier, credit: prevCredit });
+          events.push(
+            ...computeTeamEvents({
+              now,
+              eventName: s.eventName,
+              roundId,
+              pars: PARS,
+              game,
+              label: multiGame ? game.name : "",
+              rows: teamRows,
+              holeScores: buildTeamHoleScores(teamRows, roundScores, scoreTimes),
+              holeEvents: !runIndividual, // an individual game already announces aces and eagles by name
+              prevRanks: new Map(before.filter((r) => r.holesPlayed > 0).map((r) => [r.id, r.displayRank])),
+              fieldTeamIds: new Set(teamRows.filter((r) => r.members.some((m) => fieldIds.has(m.id))).map((r) => r.id)),
+              messages: s.broadcastMsgs,
+            })
+          );
+        }
+      }
       // Drinking Mode cards (nothing at all while the mode is off)
       events.push(
         ...computeDrinkEvents({
@@ -444,13 +475,14 @@ export default function App() {
     }
   }
 
-  // Check for new cards whenever fresh scores/players/drinks arrive (and once the saved log, the rounds and the
-  // Drinking Mode setting have loaded, so the first check already knows which round is active).
+  // Check for new cards whenever fresh scores/players/drinks arrive. The first check waits for the whole first load
+  // (`lastLoadAt`): the saved log, the rounds, the Drinking Mode setting and, above all, the games and their teams. Without
+  // them it can't tell a team game from an individual one, and would write player cards for a team event.
   useEffect(() => {
-    if (!broadcastLoaded) return;
+    if (!broadcastLoaded || !lastLoadAt) return;
     runBroadcastTick();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scores, players, broadcastLoaded, drinksView, rounds, drinking.enabled]);
+  }, [scores, players, broadcastLoaded, lastLoadAt, drinksView, rounds, drinking.enabled]);
 
   // Unsent scores: retry every 10 seconds, the moment the phone comes back online, and on load.
   const hasPendingScores = pendingScores.length > 0;

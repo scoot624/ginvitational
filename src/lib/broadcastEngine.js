@@ -128,7 +128,16 @@ export function pickVariant(templates, seedKey, sentBefore) {
 }
 
 // What a card of each kind is called when it is folded into a combined card.
-const baseKind = (kind) => String(kind || "").replace(/^hidden_/, "");
+export const baseKind = (kind) => String(kind || "").replace(/^hidden_/, "");
+
+/**
+ * The team a saved team card was about, as "gameId:teamId" (null for anything else). Team cards keep their game and team in
+ * their dedupe key (kind|game|round|team|...), which is how a team's cooldown is found without a column for it.
+ */
+export function teamSubjectOfKey(key) {
+  const parts = String(key || "").split("|");
+  return /^team_/.test(parts[0]) && parts.length >= 4 && parts[3] ? `${parts[1]}:${parts[3]}` : null;
+}
 
 /** Drinking Mode cards ("drink_logged", "drink_min", "drinkreport", ...). They have their own lane in planPosts. */
 export const isDrinkKind = (kind) => /^(hidden_)?drink/.test(String(kind || ""));
@@ -198,7 +207,8 @@ function streakAt(seq, i) {
   return null;
 }
 
-const PRIORITY = { ace: 0, eagle: 1, leader: 2, lex: 3, fire: 4, ice: 5, swing: 6 };
+const PRIORITY = { ace: 0, eagle: 1, leader: 2, lex: 3, fire: 4, ice: 5, swing: 6, team_leader: 2, team_lex: 3, team_top5: 5, team_swing: 6 };
+const COOLED = new Set(["fire", "ice", "swing", "team_top5", "team_swing"]); // held back for COOLDOWN_MS after the same card for the same player / team
 
 /**
  * ctx:
@@ -418,9 +428,11 @@ export function planPosts(events, { now, messages }) {
   const out = [];
   const hide = (e) => out.push({ ...e, kind: `hidden_${e.kind}` });
 
-  const recent = (kind, pid) =>
+  // a card is about one player, or (team cards) one team in one game
+  const subjectOf = (e) => e.playerId ?? e.subject ?? null;
+  const recent = (kind, subject) =>
     messages.some(
-      (m) => baseKind(m.kind) === kind && m.player_id === pid && now - new Date(m.created_at).getTime() < COOLDOWN_MS
+      (m) => baseKind(m.kind) === kind && (m.player_id === subject || teamSubjectOfKey(m.dedupe_key) === subject) && now - new Date(m.created_at).getTime() < COOLDOWN_MS
     );
 
   const standalone = [];
@@ -431,25 +443,25 @@ export function planPosts(events, { now, messages }) {
       (e.playerId == null ? standalone : drinkCards).push(e);
       continue;
     }
-    const cooled = (e.kind === "fire" || e.kind === "ice" || e.kind === "swing") && recent(e.kind, e.playerId);
+    const cooled = COOLED.has(e.kind) && recent(e.kind, subjectOf(e));
     if (cooled) {
       hide(e);
-    } else if (e.kind === "ace" || e.kind === "eagle" || e.playerId == null) {
+    } else if (e.kind === "ace" || e.kind === "eagle" || subjectOf(e) == null) {
       standalone.push(e);
     } else {
       playerCards.push(e);
     }
   }
 
-  // one card per player
+  // one card per player (or per team)
   const best = new Map();
   for (const e of playerCards) {
-    const cur = best.get(e.playerId);
-    if (!cur || PRIORITY[e.kind] < PRIORITY[cur.kind]) best.set(e.playerId, e);
+    const cur = best.get(subjectOf(e));
+    if (!cur || PRIORITY[e.kind] < PRIORITY[cur.kind]) best.set(subjectOf(e), e);
   }
   const kept = [];
   for (const e of playerCards) {
-    if (best.get(e.playerId) === e) kept.push(e);
+    if (best.get(subjectOf(e)) === e) kept.push(e);
     else hide(e);
   }
 
