@@ -21,6 +21,7 @@ import { buildScoresByPlayer, computeGameRows } from "./lib/gameCalc";
 import { activeGamesOf, buildGameResults } from "./lib/gameResults";
 import { isMatchFormat, isSharedBallFormat, isTeamFormat } from "./lib/gameConfig";
 import { buildTeamHoleScores, computeTeamEvents } from "./lib/teamBroadcast";
+import { clearAdminUnlocked, clearDraft, clearSession, isAdminUnlocked, loadDraft, loadSession, saveDraft, saveSession, setAdminUnlocked } from "./lib/sessionStore";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
 import { readBrowserSetting, settingDefault, writeBrowserSetting } from "./lib/settingsRegistry";
@@ -41,8 +42,10 @@ const LINK_BAD_CODE = "That code didn't work. Enter it below.";
 export default function App() {
   const isWide = useMediaQuery("(min-width: 820px)"); // 2-column Admin on tablets/desktops
   const [linkCode] = useState(() => (typeof window === "undefined" ? null : codeFromSearch(window.location.search)));
-  const [tab, setTab] = useState(linkCode !== null ? "code" : "home"); // home | leaderboard | code | enter | admin | broadcast
-  const [linkOpening, setLinkOpening] = useState(linkCode !== null); // true until the scanned code has been tried
+  // A foursome this phone was scoring (saved by lib/sessionStore) comes back after a sleep or reload. A scanned link wins over it.
+  const [savedSession] = useState(() => (linkCode !== null ? null : loadSession()));
+  const [tab, setTab] = useState(linkCode !== null || savedSession ? "code" : "home"); // home | leaderboard | code | enter | admin | broadcast
+  const [linkOpening, setLinkOpening] = useState(linkCode !== null || savedSession !== null); // true until the scanned or saved code has been tried
   const [codeMessage, setCodeMessage] = useState(""); // shown on the code screen when a scanned code didn't work
   const data = useEventData({ tab }); // shared with every screen through EventDataContext
   const {
@@ -64,6 +67,7 @@ export default function App() {
     foursomePlayers,
     matches,
     matchPlayers,
+    loadPlayers,
     loadScores,
     loadRounds,
     loadGames,
@@ -95,7 +99,12 @@ export default function App() {
 
   // Admin gate
   const [adminPin, setAdminPin] = useState("");
-  const [adminOn, setAdminOn] = useState(false);
+  const [adminOn, setAdminOn] = useState(() => isAdminUnlocked()); // stays unlocked for 4 hours after the PIN was entered
+  // "Exit Admin" locks it again, here and on this device
+  const setAdminOnSaved = (on) => {
+    setAdminOn(on);
+    if (!on) clearAdminUnlocked();
+  };
   const [printAllOn, setPrintAllOn] = useState(false);
   // "Show QR code on printed scorecards": remembered on the device that prints (see the settings list)
   const [printQr, setPrintQrState] = useState(() => readBrowserSetting("showQrCode"));
@@ -165,6 +174,29 @@ export default function App() {
     enterWithCode(linkCode).finally(() => setLinkOpening(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastLoadAt]);
+
+  // Back after a sleep or reload: once the players and foursomes have loaded, go back to the saved foursome and hole with the
+  // same code check as typing it. A code that no longer exists is dropped quietly and the normal code screen shows.
+  const restoredRef = useRef(false);
+  useEffect(() => {
+    if (!savedSession || restoredRef.current || !lastLoadAt) return;
+    restoredRef.current = true;
+    enterWithCode(savedSession.code, { hole: savedSession.hole, quiet: true }).finally(() => setLinkOpening(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastLoadAt]);
+
+  // Coming back to the page after the phone slept: fetch the latest scores and players so nothing on screen is stale.
+  // (What is typed in the score boxes is left alone.)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      loadPlayers();
+      loadScores();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Event name, editable from Admin — shown on Home, the top nav, print
   // scorecards, and the browser tab title.
@@ -522,6 +554,7 @@ export default function App() {
   function enterAdmin() {
     if (adminPin === ADMIN_PIN) {
       setAdminOn(true);
+      setAdminUnlocked(); // only the fact that it was entered correctly (never the PIN) so a sleeping phone stays unlocked
       setAdminPin("");
       setTab("admin");
       // First-run: nothing imported yet, so open straight to "Start a
@@ -670,10 +703,18 @@ export default function App() {
    * with a pop-up. Called with a code (a scanned QR code / link) it tries that one, and a problem is shown as a short
    * message on the code screen instead.
    */
-  async function enterWithCode(fromLink) {
+  async function enterWithCode(fromLink, opts = {}) {
     const linked = typeof fromLink === "string";
-    const fail = (popupText, linkText) => {
-      if (linked) {
+    // opts.quiet (restoring a saved session): a code that no longer works is dropped without a word and the code screen shows;
+    // a failed lookup (no signal) keeps the session so a reload can try again. opts.hole: the hole to open on.
+    const fail = (popupText, linkText, { keepSession = false } = {}) => {
+      if (opts.quiet) {
+        if (!keepSession) {
+          clearSession();
+          clearDraft();
+        }
+        setTab("code");
+      } else if (linked) {
         setCodeMessage(linkText || popupText);
         setTab("code");
       } else {
@@ -692,7 +733,7 @@ export default function App() {
 
     if (error) {
       console.error(error);
-      return fail(`Error checking code: ${errToText(error)}`, `Couldn't check that code (${errToText(error)}). Enter it below.`);
+      return fail(`Error checking code: ${errToText(error)}`, `Couldn't check that code (${errToText(error)}). Enter it below.`, { keepSession: true });
     }
     if (!f) return fail("Code not found.", LINK_BAD_CODE);
 
@@ -704,7 +745,9 @@ export default function App() {
 
     setActiveFoursome(f);
     setActivePlayers(memberPlayers);
-    setHole(clampInt(f.starting_hole, 1));
+    const startHole = opts.hole != null ? Math.min(18, Math.max(1, clampInt(opts.hole, 1))) : clampInt(f.starting_hole, 1);
+    setHole(startHole);
+    saveSession({ code: f.code, hole: startHole }); // this phone stays in this foursome across a sleep or a reload
     setHoleInputs({});
     setRoundComplete(false);
     setTab("enter");
@@ -802,9 +845,31 @@ export default function App() {
       const existing = getExistingScore(p.id, hole, activeFoursome.round_id);
       obj[p.id] = existing != null ? String(existing) : "";
     }
+    // Typed but not saved before a reload: they come back, but only into boxes that are still empty, so a draft can never
+    // overwrite a score that is already saved.
+    const draft = loadDraft(activeFoursome.code, hole);
+    for (const p of activePlayers) if (obj[p.id] === "" && draft[p.id]) obj[p.id] = draft[p.id];
     setHoleInputs(obj);
+    saveSession({ code: activeFoursome.code, hole }); // keeps the saved hole (and its 24 hours) up to date
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFoursome?.id, hole]);
+
+  // What the scorekeeper types is remembered as a draft for this foursome and hole until the hole is saved.
+  function setHoleInputsDraft(updater) {
+    setHoleInputs((prev) => {
+      const next = typeof updater === "function" ? updater(prev) : updater;
+      if (activeFoursome) saveDraft({ code: activeFoursome.code, hole, values: next });
+      return next;
+    });
+  }
+  // Change Code forgets the foursome (and anything typed for it)
+  function setActiveFoursomeSaved(f) {
+    if (f == null) {
+      clearSession();
+      clearDraft();
+    }
+    setActiveFoursome(f);
+  }
 
   // Sends every waiting score. Anything the database refuses (offline, error) stays queued
   // and is shown in the banner; the rest is removed once it is safely uploaded.
@@ -870,6 +935,7 @@ export default function App() {
       entries.push({ player_id: p.id, hole, score: sc, round_id: activeFoursome.round_id });
     }
 
+    clearDraft(); // the typed scores are about to be written to the phone's own queue below
     if (entries.length > 0) {
       // Write to the phone first, so nothing can be lost; then try to send.
       const next = [...readPendingScores().filter((q) => !entries.some((e) => pendingKey(e) === pendingKey(q))), ...entries];
@@ -1025,10 +1091,10 @@ export default function App() {
         {tab === "leaderboard" && <LeaderboardScreen selectedRoundId={selectedRoundId} setSelectedRoundId={setSelectedRoundId} gameResults={gameResults} selectedGameId={selectedGameId} setSelectedGameId={setSelectedGameId} unlockGameBoard={unlockGameBoard} matchEntriesByGame={matchEntriesByGame} scorecardPlayerId={scorecardPlayerId} setScorecardPlayerId={setScorecardPlayerId} scorecardPlayer={scorecardPlayer} />}
 
         {/* ENTER SCORES */}
-        {tab === "enter" && <EnterScoresScreen activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursome} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} roundComplete={roundComplete} setRoundComplete={setRoundComplete} saveHoleThenNavigate={saveHoleThenNavigate} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} holeInputs={holeInputs} setHoleInputs={setHoleInputs} />}
+        {tab === "enter" && <EnterScoresScreen activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursomeSaved} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} roundComplete={roundComplete} setRoundComplete={setRoundComplete} saveHoleThenNavigate={saveHoleThenNavigate} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} holeInputs={holeInputs} setHoleInputs={setHoleInputsDraft} />}
 
     {/* ADMIN */}
-    {tab === "admin" && <AdminScreen adminOn={adminOn} adminPin={adminPin} setAdminPin={setAdminPin} enterAdmin={enterAdmin} setAdminOn={setAdminOn} setTab={setTab} printGame={printGame} setPrintGameId={setPrintGameId} logoSrc={logoSrc} setPrintAllOn={setPrintAllOn} printQr={printQr} setPrintQr={setPrintQr} phoneSetupOn={phoneSetupOn} eventName={eventName} setPhoneSetupOn={setPhoneSetupOn} isWide={isWide} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} tagline={tagline} customLogo={customLogo} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />}
+    {tab === "admin" && <AdminScreen adminOn={adminOn} adminPin={adminPin} setAdminPin={setAdminPin} enterAdmin={enterAdmin} setAdminOn={setAdminOnSaved} setTab={setTab} printGame={printGame} setPrintGameId={setPrintGameId} logoSrc={logoSrc} setPrintAllOn={setPrintAllOn} printQr={printQr} setPrintQr={setPrintQr} phoneSetupOn={phoneSetupOn} eventName={eventName} setPhoneSetupOn={setPhoneSetupOn} isWide={isWide} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} tagline={tagline} customLogo={customLogo} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />}
 
         {/* Router fallback */}
         {tab === "enter" && !activeFoursome && (
