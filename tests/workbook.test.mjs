@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import XLSX from "xlsx";
 import ExcelJS from "exceljs";
-import { SHEET, TEE_COLUMNS, buildSettingsUpdate, coerceSetting, currentSettingValue, parseWorkbook, planWorkbook, readHandicap } from "../src/lib/workbook.js";
+import { SHEET, TEE_COLUMNS, buildSettingsUpdate, coerceSetting, currentSettingValue, parseWorkbook, planWorkbook, readHandicap, teeSheetName } from "../src/lib/workbook.js";
 import { SETTINGS, settingFor, workbookSettings } from "../src/lib/settingsRegistry.js";
 import { sheetsFromWorkbook } from "../src/features/import/readWorkbook.js";
 import { buildWorkbookBuffer } from "../src/features/import/workbookTemplate.js";
@@ -234,7 +234,9 @@ test("the template is built from the settings list and reads back as 'nothing to
   const sheets = sheetsFromWorkbook(XLSX, wb);
   assert.deepEqual(Object.keys(sheets), [SHEET.settings, SHEET.rounds, SHEET.teeSheet]); // the guide is skipped
   assert.deepEqual(sheets[SHEET.settings].map((r) => r.key), workbookSettings().map((s) => s.key));
-  assert.deepEqual(Object.keys(sheets[SHEET.teeSheet][0]).filter((k) => k !== "_row"), TEE_COLUMNS.map(([, k]) => k));
+  assert.deepEqual(XLSX.utils.sheet_to_json(wb.Sheets[SHEET.teeSheet], { header: 1 })[0], TEE_COLUMNS.map(([h]) => h));
+  assert.equal(sheets[SHEET.teeSheet].length, 0); // the blank rows hold no values, so nothing reads as a row
+  assert.equal(sheets[SHEET.rounds].length, 0);
 
   const plan = planWorkbook(parseWorkbook(sheets), emptyCtx());
   assert.deepEqual(plan.problems, []);
@@ -368,4 +370,12 @@ test("a player with different details in different rounds is compared with how t
   const plan = planWorkbook(parseWorkbook({ "Tee Sheet": sheet }), ctx);
   assert.equal(plan.counts.updatedPlayers, 0);
   assert.equal(plan.nothingToDo, true);
+});
+
+test("which sheet of an uploaded file is the Tee Sheet", () => {
+  assert.equal(teeSheetName(["Settings", "Rounds", "Tee Sheet", "How to fill this in"]), "Tee Sheet");
+  assert.equal(teeSheetName(["Rounds", "tee sheet"]), "tee sheet");
+  assert.equal(teeSheetName(["Sheet1"]), "Sheet1"); // an old one-sheet file, whatever it is called
+  assert.equal(teeSheetName(["Players", "How to fill this in"]), "Players");
+  assert.equal(teeSheetName(["Settings", "Rounds", "How to fill this in"]), null); // no tee sheet in it
 });
