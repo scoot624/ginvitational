@@ -121,6 +121,17 @@ export function readHandicap(raw) {
   return { value: n };
 }
 
+/**
+ * Which sheet of an uploaded file is the Tee Sheet: the one named that; otherwise the first sheet that isn't one of the
+ * workbook's other sheets (so an old one-sheet file, whatever its sheet is called, still works). null if there isn't one.
+ */
+export function teeSheetName(names) {
+  const exact = names.find((n) => norm(n) === norm(SHEET.teeSheet));
+  if (exact) return exact;
+  const others = [SHEET.settings, SHEET.rounds, SHEET.guide].map(norm);
+  return names.find((n) => !others.includes(norm(n))) ?? null;
+}
+
 const findSheet = (sheets, name) => {
   const k = Object.keys(sheets).find((n) => norm(n) === norm(name));
   return k ? sheets[k] : null;
@@ -133,7 +144,6 @@ const findSheet = (sheets, name) => {
 export function parseWorkbook(sheets) {
   const problems = [];
   const problem = (level, sheet, row, text) => problems.push({ level, sheet, row, text });
-  const known = [SHEET.settings, SHEET.rounds, SHEET.teeSheet, SHEET.guide].map(norm);
 
   // ---- Settings ----
   const settings = [];
@@ -184,11 +194,8 @@ export function parseWorkbook(sheets) {
   if (rounds.filter((r) => r.active).length > 1) problem("error", SHEET.rounds, null, "More than one round is marked Active. Only one can be.");
 
   // ---- Tee Sheet (a file with just one sheet, like the old template, is read as the Tee Sheet) ----
-  let teeRows = findSheet(sheets, SHEET.teeSheet);
-  if (!teeRows) {
-    const other = Object.keys(sheets).find((n) => !known.includes(norm(n)));
-    teeRows = other ? sheets[other] : [];
-  }
+  const teeName = teeSheetName(Object.keys(sheets));
+  const teeRows = teeName ? sheets[teeName] : [];
   const tee = [];
   for (const r of teeRows) {
     const name = fullNameFromRow(r);

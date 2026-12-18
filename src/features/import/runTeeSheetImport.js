@@ -35,9 +35,12 @@ export async function runTeeSheetImport({ foursomes, initialLoad }, rows, { repl
 
     // ---------- Build desired players list from sheet ----------
     const desiredPlayers = [];
+    const seenNames = new Set();
     for (const r of rows) {
       const name = fullNameFromRow(r);
       if (!name) continue;
+      if (seenNames.has(name.toLowerCase())) continue; // the same person on more than one row is still one player
+      seenNames.add(name.toLowerCase());
 
       desiredPlayers.push({
         name,

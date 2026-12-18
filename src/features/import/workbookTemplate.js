@@ -34,7 +34,7 @@ export async function buildWorkbookBuffer() {
   ws.columns = [24, 40, 24, 22, 40, 70, 18].map((width) => ({ width }));
   styleHeader(ws.addRow(SETTINGS_COLUMNS));
   workbookSettings().forEach((s, i) => {
-    const r = ws.addRow([s.section, s.label, "", defaultText(s), allowedText(s), s.note, s.key]);
+    const r = ws.addRow([s.section, s.label, null, defaultText(s), allowedText(s), s.note, s.key]);
     r.eachCell((c, col) => {
       c.font = col === 7 ? { ...FONT, color: { argb: "FF888888" }, size: 8 } : FONT;
       c.border = BORDER;
@@ -63,7 +63,7 @@ export async function buildWorkbookBuffer() {
   wr.columns = [34, 12].map((width) => ({ width }));
   styleHeader(wr.addRow(ROUNDS_COLUMNS));
   for (let i = 0; i < 10; i++) {
-    const r = wr.addRow(["", ""]);
+    const r = wr.addRow([null, null]);
     r.eachCell({ includeEmpty: true }, (c) => {
       c.font = FONT;
       c.border = BORDER;
@@ -77,7 +77,7 @@ export async function buildWorkbookBuffer() {
   wt.columns = [16, 12, 14, 16, 18, 10, 24, 10, 16].map((width) => ({ width }));
   styleHeader(wt.addRow(TEE_COLUMNS.map(([heading]) => heading)));
   for (let i = 0; i < TEE_ROWS; i++) {
-    const r = wt.addRow(TEE_COLUMNS.map(() => ""));
+    const r = wt.addRow(TEE_COLUMNS.map(() => null));
     r.eachCell({ includeEmpty: true }, (c) => {
       c.font = FONT;
       c.border = BORDER;
@@ -104,7 +104,7 @@ export async function buildWorkbookBuffer() {
     return r;
   };
   line(["How to fill in the tournament workbook"], { bold: true, size: 14 });
-  line(["Fill in the sheets you need, then upload the file in Admin → Set up from workbook. You'll see a preview of every change first, and nothing is saved until you press Apply. This sheet is only a guide: the app ignores it. You can leave any sheet or row blank."]);
+  line(["Fill in the sheets you need, then upload the file in Admin → Set up from workbook. You'll see a preview of every change first, and nothing is saved until you press Apply. This sheet is only a guide: the app ignores it. You can leave any sheet or row blank. (If you only want the tee sheet part, the same file also works in Admin → Import Tee Sheet.)"]);
   line([""]);
   line(["Settings sheet"], { bold: true, size: 12 });
   line(["Type your choice in the yellow Value column. A blank Value means \"leave this setting as it is\". The Default and Allowed values columns show what each setting can be. Don't change the Key column."]);

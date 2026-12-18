@@ -3,6 +3,8 @@ import { AdminSection } from "../../components/AdminSection";
 import { runTeeSheetImport } from "../import/runTeeSheetImport";
 import { useEventDataContext } from "../../hooks/eventDataContext";
 import { fullNameFromRow, normKey } from "../../lib/teeSheet";
+import { teeSheetName } from "../../lib/workbook";
+import { downloadWorkbookTemplate } from "../import/workbookTemplate";
 import { THEME, styles } from "../../theme";
 
 // Admin → Import Tee Sheet: upload the Excel sheet and import players, groups and tee times.
@@ -43,10 +45,17 @@ async function parseTeeSheetFile(file) {
     const XLSX = await import("xlsx");
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf, { type: "array" });
-    const sheetName = wb.SheetNames[0];
+    // the workbook's "Tee Sheet" sheet (an old one-sheet file is read from its first sheet)
+    const sheetName = teeSheetName(wb.SheetNames);
+    if (!sheetName) {
+      setTeeSheetRows([]);
+      setImportMsg('Could not find a "Tee Sheet" sheet in that file.');
+      return;
+    }
     const ws = wb.Sheets[sheetName];
 
-    const raw = XLSX.utils.sheet_to_json(ws, { defval: "" });
+    // rows with nothing in them (a template's blank rows) aren't rows
+    const raw = XLSX.utils.sheet_to_json(ws, { defval: "" }).filter((r) => Object.values(r).some((v) => String(v).trim() !== ""));
     if (!raw || raw.length === 0) {
       setTeeSheetRows([]);
       setImportMsg("No rows found in the spreadsheet.");
@@ -58,6 +67,13 @@ async function parseTeeSheetFile(file) {
       for (const [k, v] of Object.entries(r)) out[normKey(k)] = v;
       return out;
     });
+
+    // The Round column is for the workbook upload, which knows how to put each row in its round
+    if (rows.some((r) => String(r.round ?? "").trim() !== "")) {
+      setTeeSheetRows([]);
+      setImportMsg("This file has a Round column filled in, so it's for more than one round. Upload it in Admin → Set up from workbook instead.");
+      return;
+    }
 
     // Require these columns (matches your sheet)
     const required = ["team", "tee_time", "starting_hole", "first_name", "last_name"];
@@ -123,15 +139,21 @@ async function importFromTeeSheet() {
               )}
 
               <div style={{ display: "grid", gap: 6 }}>
-                <a
-                  href={`${import.meta.env.BASE_URL}Ginvitational_TeeSheet_Template.xlsx`}
-                  download="Ginvitational_TeeSheet_Template.xlsx"
-                  style={{ ...styles.smallBtn, minHeight: 44, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", textDecoration: "none" }}
+                <button
+                  style={{ ...styles.smallBtn, minHeight: 44, boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center" }}
+                  onClick={async () => {
+                    try {
+                      await downloadWorkbookTemplate();
+                    } catch (e) {
+                      console.error(e);
+                      setImportMsg("Could not make the template.");
+                    }
+                  }}
                 >
                   ⬇ Download Excel template
-                </a>
+                </button>
                 <div style={styles.helpText}>
-                  Fill in the first sheet (one row per player), then choose the file below. The second sheet explains each column.
+                  Fill in the Tee Sheet sheet (one row per player), then choose the file below. The Settings and Rounds sheets are for Set up from workbook and are ignored here. The last sheet explains each column.
                 </div>
               </div>
 
