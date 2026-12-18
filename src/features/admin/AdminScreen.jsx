@@ -11,7 +11,6 @@ import { RoundsSection } from "./RoundsSection";
 import { StartTournamentSection } from "./StartTournamentSection";
 import { SettingCheckbox } from "./SettingControl";
 import { TaglineSection } from "./TaglineSection";
-import { WorkbookSetupSection } from "./WorkbookSetupSection";
 import { runTeeSheetImport } from "../import/runTeeSheetImport";
 import { PhoneSetup } from "../phone/PhoneSetup";
 import { useEventDataContext } from "../../hooks/eventDataContext";
@@ -205,9 +204,6 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
         <div style={{ ...styles.adminGrid, gridTemplateColumns: isWide ? "1fr 1fr" : "1fr" }}>
           {/* Start a Tournament — two ways in, same result */}
           <StartTournamentSection openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} setPhoneSetupOn={setPhoneSetupOn} />
-
-          {/* Set up from workbook — settings, rounds and the tee sheet from one Excel file */}
-          <WorkbookSetupSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
 
           {/* Event Name */}
           <EventNameSection adminOn={adminOn} eventName={eventName} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />

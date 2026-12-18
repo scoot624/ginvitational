@@ -17,6 +17,7 @@
 //                                                   change that adds it ("base" = always there)
 //               { kind: "json", column, field, since }   a field inside a JSON column of app_settings
 //               { kind: "browser", key, onValue?, offValue? }   remembered in this browser only (not shared between devices)
+//   aliases   (optional) other names a workbook may use for it, besides its label and key
 //   adminSection   (optional) the Admin screen that already shows it. An entry without one appears by itself under
 //                  Admin -> More settings, so a new entry needs no screen work.
 //
@@ -112,6 +113,7 @@ export const SETTINGS = [
   // ---- Drinking Mode (these five are saved together in one JSON column) ----
   {
     key: "drinkingEnabled",
+    aliases: ["Drinking Mode"],
     label: "Turn on Drinking Mode for this event",
     section: "Drinking Mode",
     type: "yesno",
@@ -185,6 +187,7 @@ export const SETTINGS = [
   // ---- Printed scorecards ----
   {
     key: "showQrCode",
+    aliases: ["Show QR Code"],
     label: "Show QR code on printed scorecards",
     section: "Printed scorecards",
     type: "yesno",
@@ -236,8 +239,8 @@ export function listLabel(key, value) {
 /** The most digits a number setting can take, for limiting what is typed (99 -> 2). */
 export const numberDigits = (key) => String(numberLimits(key).max).length;
 
-/** The settings a workbook can set: saved with the event, and a plain value (so not the logo image, and not a per-device choice). */
-export const workbookSettings = () => SETTINGS.filter((s) => s.scope === "event" && s.storage.kind !== "browser" && s.type !== "image");
+/** The settings a workbook can set: a plain value (so not the logo image). One saved in the browser is set on the device doing the upload. */
+export const workbookSettings = () => SETTINGS.filter((s) => s.scope === "event" && s.type !== "image");
 
 // ------------------------------------------------------------------------------------------------------------------
 // The app_settings table

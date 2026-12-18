@@ -101,6 +101,12 @@ export default function App() {
     setPrintQrState(on);
     writeBrowserSetting("showQrCode", on);
   }
+  // an import can change it from a workbook's Settings sheet
+  useEffect(() => {
+    const sync = () => setPrintQrState(readBrowserSetting("showQrCode"));
+    window.addEventListener("ginv:device-settings", sync);
+    return () => window.removeEventListener("ginv:device-settings", sync);
+  }, []);
   // Which active game's handicap rule the printed scorecards should match.
   // Defaults to the same game the Leaderboard defaults to (the first active
   // game, by sort order) — see `printGame` below.
