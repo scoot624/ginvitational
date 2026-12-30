@@ -31,7 +31,7 @@ export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab, vi
             </div>
 
             {shown === "today" ? (
-              <PlayTodayPanel playToday={playToday} />
+              <PlayTodayPanel playToday={playToday} tournamentLogo={logoSrc} builtInLogo={!customLogo} />
             ) : (
               <>
             <div style={{ textAlign: "center" }}>

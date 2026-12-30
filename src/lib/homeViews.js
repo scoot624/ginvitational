@@ -5,7 +5,7 @@ export const PLAY_TODAY_DEFAULTS = {
   tabName: "Play Today",
   heading: "Manufacturers",
   subheading: "Golf & CC",
-  logo: null, // no logo unless one is uploaded
+  logo: null, // null = show the tournament's logo
   opensFirst: "today", // the default side, set by the button at the top of Admin
   switchedAt: 0, // changes each time that button is pushed, so phones drop the side they had picked before
 };
