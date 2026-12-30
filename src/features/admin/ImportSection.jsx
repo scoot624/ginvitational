@@ -24,7 +24,7 @@ function Block({ title, color, children }) {
 }
 
 export function ImportSection({ adminOn, openAdminSection, setOpenAdminSection }) {
-  const { players, appSettings, rounds, foursomes, foursomePlayers, initialLoad, activeRound } = useEventDataContext();
+  const { players, appSettings, rounds, foursomes, foursomePlayers, games, matchReady, initialLoad, activeRound } = useEventDataContext();
 
   const [parsed, setParsed] = useState(null);
   const [fileName, setFileName] = useState("");
@@ -40,8 +40,8 @@ export function ImportSection({ adminOn, openAdminSection, setOpenAdminSection }
 
   // always worked out against the event as it is right now, so the preview can't go stale
   const plan = useMemo(
-    () => (parsed ? planWorkbook(parsed, { appSettings, rounds, foursomes, players, foursomePlayers, replace, defaultRoundLabel }) : null),
-    [parsed, appSettings, rounds, foursomes, players, foursomePlayers, replace, defaultRoundLabel]
+    () => (parsed ? planWorkbook(parsed, { appSettings, rounds, foursomes, players, foursomePlayers, games, matchReady, replace, defaultRoundLabel }) : null),
+    [parsed, appSettings, rounds, foursomes, players, foursomePlayers, games, matchReady, replace, defaultRoundLabel]
   );
 
   async function onFile(file) {
@@ -103,6 +103,7 @@ export function ImportSection({ adminOn, openAdminSection, setOpenAdminSection }
     if (c.updatedPlayers > 0) bits.push(`update ${plural(c.updatedPlayers, "existing player")}`);
     if (c.newGroups > 0) bits.push(`create ${plural(c.newGroups, "foursome")}`);
     if (c.roundsAdded > 0) bits.push(`add ${plural(c.roundsAdded, "round")}`);
+    if (c.newGames > 0) bits.push(`create ${plural(c.newGames, "game")}`);
     if (c.settings > 0) bits.push(`change ${plural(c.settings, "setting")}`);
     if (bits.length === 0) return "This will update the existing foursomes.";
     return `This will ${bits.length > 1 ? `${bits.slice(0, -1).join(", ")}, and ${bits[bits.length - 1]}` : bits[0]}.`;
@@ -137,7 +138,7 @@ export function ImportSection({ adminOn, openAdminSection, setOpenAdminSection }
             ⬇ Download Excel template
           </button>
           <div style={styles.helpText}>
-            Fill in the Players sheet (one row per player) and, if you like, the Settings sheet, then choose the file below. You'll see a preview first, and nothing is saved until you press Import. The last sheet explains each column.
+            Fill in the Players sheet (one row per player) and, if you like, the Settings, Rounds and Games sheets, then choose the file below. You'll see a preview first, and nothing is saved until you press Import. The last sheet explains each column.
           </div>
         </div>
 
@@ -196,6 +197,30 @@ export function ImportSection({ adminOn, openAdminSection, setOpenAdminSection }
                   </div>
                 ))}
                 {plan.activeRoundLabel ? <div style={{ fontSize: 13 }}>Make <b>{plan.activeRoundLabel}</b> the active round</div> : null}
+              </Block>
+            ) : null}
+
+            {plan.games.length > 0 ? (
+              <Block title={`Games (${c.newGames} to create${c.existingGames > 0 ? `, ${c.existingGames} already in the event` : ""})`}>
+                {plan.games.map((g) => (
+                  <div key={g.name} style={{ ...styles.foursomeCard, display: "grid", gap: 4, opacity: g.action === "exists" ? 0.65 : 1 }}>
+                    <div style={{ fontWeight: 900, overflowWrap: "anywhere" }}>
+                      {g.name} <span style={{ fontWeight: 600, color: THEME.textMuted }}>{g.formatLabel} • {g.action === "exists" ? "(already there, left as it is)" : "(new)"}</span>
+                    </div>
+                    {g.lines.map((l, i) => (
+                      <div key={i} style={{ fontSize: 12, color: THEME.textMuted }}>
+                        {l}
+                      </div>
+                    ))}
+                    {g.sideA && g.sideB ? (
+                      <div style={{ fontSize: 13, overflowWrap: "anywhere" }}>
+                        <b>{g.spec.sideA}</b>: {g.sideA.join(", ") || "nobody"}
+                        <br />
+                        <b>{g.spec.sideB}</b>: {g.sideB.join(", ") || "nobody"}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
               </Block>
             ) : null}
 

@@ -7,8 +7,8 @@ import { SHEET } from "../../lib/workbook.js";
 export function sheetsFromWorkbook(XLSX, wb) {
   const sheets = {};
   for (const name of wb.SheetNames) {
-    // the guide is for people, and Games / Course / Instructions / Lists are parts of the workbook that aren't read yet
-    if ([SHEET.guide, "Games", "Course", "Instructions", "Lists"].some((n) => n.toLowerCase() === name.trim().toLowerCase())) continue;
+    // the guide is for people, and Course / Instructions / Lists are parts of the workbook that aren't read yet
+    if ([SHEET.guide, "Course", "Instructions", "Lists"].some((n) => n.toLowerCase() === name.trim().toLowerCase())) continue;
     const ws = wb.Sheets[name];
     const raw = XLSX.utils.sheet_to_json(ws, { defval: "" });
     const rows = raw.map((r, i) => {

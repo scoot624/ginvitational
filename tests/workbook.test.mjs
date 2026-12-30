@@ -372,7 +372,7 @@ test("a file with no Players sheet and no Settings sheet has nothing to import",
   assert.match(p.errors[0].text, /The Notes sheet is missing the columns: Foursome, Tee Time, Starting Hole, First Name, Last Name/);
   const none = plan({ Games: [], Course: [] });
   assert.equal(none.ok, false);
-  assert.match(none.errors[0].text, /no Players sheet and no Settings sheet/);
+  assert.match(none.errors[0].text, /no Players sheet, Settings sheet or Games sheet/);
 });
 
 test("an old one-sheet file (Team as the foursome) reads exactly as before, whatever its sheet is called", () => {
@@ -397,10 +397,10 @@ test("an old one-sheet file (Team as the foursome) reads exactly as before, what
 test("the template is built from the settings list, Players first, and reads back as 'nothing to change'", async () => {
   const buffer = await buildWorkbookBuffer();
   const wb = XLSX.read(buffer, { type: "buffer" });
-  assert.deepEqual(wb.SheetNames, [SHEET.players, SHEET.settings, SHEET.rounds, SHEET.guide]); // Players is the first sheet
+  assert.deepEqual(wb.SheetNames, [SHEET.players, SHEET.settings, SHEET.rounds, SHEET.games, SHEET.guide]); // Players is the first sheet
 
   const sheets = sheetsFromWorkbook(XLSX, wb);
-  assert.deepEqual(Object.keys(sheets), [SHEET.players, SHEET.settings, SHEET.rounds]); // the guide is skipped
+  assert.deepEqual(Object.keys(sheets), [SHEET.players, SHEET.settings, SHEET.rounds, SHEET.games]); // the guide is skipped
   assert.deepEqual(sheets[SHEET.settings].map((r) => r.key), workbookSettings().map((s) => s.key));
   assert.deepEqual(XLSX.utils.sheet_to_json(wb.Sheets[SHEET.players], { header: 1 })[0], TEE_COLUMNS.map(([h]) => h));
   assert.deepEqual(sheets[SHEET.players].headers, TEE_COLUMNS.map(([, k]) => k));

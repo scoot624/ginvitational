@@ -5,6 +5,7 @@ import { MatchEditor } from "../match/MatchEditor";
 import { RosterPicker } from "../match/RosterPicker";
 import { useEventDataContext } from "../../hooks/eventDataContext";
 import { teamGroupsForSize, teamPool } from "../../lib/teamBuilder";
+import { buildSegments } from "../../lib/gameBuilder";
 import { FORMATS_BY_TEAM_SIZE, GAME_FORMAT_LABELS, GAME_FORMAT_TEAM_SIZE, GAME_PRESETS, SCRAMBLE_DEFAULT_PCTS, TEAM_SIZE_OPTIONS, isMatchFormat, isSharedBallFormat, segmentOption, segmentOptionsFor } from "../../lib/gameConfig";
 import { clampInt } from "../../lib/golf";
 import { HANDICAP_MODES } from "../../lib/matchPlay";
@@ -357,29 +358,7 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
         alert("Add at least one segment first.");
         return;
       }
-      segments = newGameSegments.map((s) => {
-        const opt = segmentOption(s.formatKey, clampInt(newGameTeamSize, 2));
-        const from = Math.min(clampInt(s.fromHole, 1), clampInt(s.toHole, 1));
-        const to = Math.max(clampInt(s.fromHole, 1), clampInt(s.toHole, 1));
-        const holes = [];
-        for (let h = from; h <= to; h++) holes.push(h);
-
-        if (opt.kind === "shared") {
-          return {
-            holes,
-            formatType: "shared",
-            label: opt.label,
-            handicapAllowance: { lowPct: clampInt(s.lowPct, 0), highPct: clampInt(s.highPct, 0) },
-          };
-        }
-        return {
-          holes,
-          formatType: "individual",
-          label: opt.label,
-          countingRule: { scoresCounted: opt.scoresCounted, slots: opt.slots },
-          handicapPct: clampInt(s.handicapPct, 100),
-        };
-      });
+      segments = buildSegments(newGameSegments, clampInt(newGameTeamSize, 2)); // shared with the workbook's Games sheet
     } else {
       const scoresCounted = clampInt(newGameScoresCounted, 1);
       const slots = newGameSlots.slice(0, scoresCounted);

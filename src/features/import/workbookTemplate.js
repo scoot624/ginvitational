@@ -3,6 +3,7 @@
 
 import { workbookSettings } from "../../lib/settingsRegistry.js";
 import { ROUNDS_COLUMNS, SETTINGS_COLUMNS, SHEET, TEE_COLUMNS, allowedText, defaultText } from "../../lib/workbook.js";
+import { COUNTING_NAMES, GAMES_COLUMNS, GAME_TYPE_NAMES, MATCH_HANDICAP_NAMES } from "../../lib/workbookGames.js";
 
 const FONT = { name: "Arial", size: 10 };
 const HEADER_FILL = { type: "pattern", pattern: "solid", fgColor: { argb: "FFD9E4D4" } };
@@ -31,7 +32,7 @@ export async function buildWorkbookBuffer() {
 
   // ---------------- Players ----------------
   const wt = wb.addWorksheet(SHEET.players, { views: [{ state: "frozen", ySplit: 1 }] });
-  wt.columns = [16, 12, 14, 16, 18, 10, 24, 10, 16].map((width) => ({ width }));
+  wt.columns = [16, 12, 14, 16, 18, 10, 24, 10, 16, 12].map((width) => ({ width }));
   styleHeader(wt.addRow(TEE_COLUMNS.map(([heading]) => heading)));
   for (let i = 0; i < TEE_ROWS; i++) {
     const r = wt.addRow(TEE_COLUMNS.map(() => null));
@@ -88,6 +89,25 @@ export async function buildWorkbookBuffer() {
     r.getCell(2).dataValidation = { type: "list", allowBlank: true, formulae: ['"Yes,No"'] };
   }
 
+  // ---------------- Games ----------------
+  const wgm = wb.addWorksheet(SHEET.games, { views: [{ state: "frozen", ySplit: 1 }] });
+  wgm.columns = [26, 22, 12, 18, 14, 10, 54, 12, 12, 24, 14, 14].map((width) => ({ width }));
+  styleHeader(wgm.addRow(GAMES_COLUMNS.map(([heading]) => heading)));
+  const list = (names) => ({ type: "list", allowBlank: true, formulae: [`"${names.join(",")}"`] });
+  for (let i = 0; i < 10; i++) {
+    const r = wgm.addRow(GAMES_COLUMNS.map(() => null));
+    r.eachCell({ includeEmpty: true }, (c) => {
+      c.font = FONT;
+      c.border = BORDER;
+      c.fill = FILL_IN;
+      c.alignment = { vertical: "top", wrapText: true };
+    });
+    r.getCell(2).dataValidation = list(GAME_TYPE_NAMES);
+    r.getCell(4).dataValidation = list(COUNTING_NAMES);
+    r.getCell(6).dataValidation = list(["2", "4"]);
+    r.getCell(10).dataValidation = list(MATCH_HANDICAP_NAMES);
+  }
+
   // ---------------- Guide ----------------
   const wg = wb.addWorksheet(SHEET.guide);
   wg.columns = [24, 14, 90, 24].map((width) => ({ width }));
@@ -112,6 +132,23 @@ export async function buildWorkbookBuffer() {
   line(["Rounds sheet"], { bold: true, size: 12 });
   line(["Only used when \"Enable multiple rounds for this event\" is Yes. List each round once, in order. Mark one as Active (the round scores are being entered for). Rounds that already exist are left alone; nothing is ever deleted."]);
   line([""]);
+  line(["Games sheet"], { bold: true, size: 12 });
+  line(["One row per game. Leave the whole sheet empty to set up no games. A game with the same name as one that's already in the event is left exactly as it is (nothing is ever changed or deleted). Team games (Better Ball, Scramble, Alternate Shot, Multi-Format Round) get their teams from the foursomes on the Players sheet, the same way Add Game does. A blank cell uses the usual choice."]);
+  line(["Column", "Used by", "What to enter", "Example"], { bold: true, header: true });
+  [
+    ["Game", "All", "The game's name. Blank uses the type's name.", "Saturday Better Ball"],
+    ["Type", "All", "Choose from the list: Individual Net, Individual Gross, 2-Man Better Ball, 4-Man Better Ball, 2-Man Scramble, 4-Man Scramble, 2-Man Alternate Shot, Multi-Format Round, Match Play or Ryder Cup.", "Ryder Cup"],
+    ["Handicap %", "Better Ball, Match Play, Ryder Cup", "The share of handicap used, a whole number from 1 to 200. Blank: 90 for 2-Man Better Ball, 80 for 4-Man Better Ball, 100 for the match games.", "90"],
+    ["Counting", "Better Ball", "How many scores count: Best Net, 1 Net + 1 Gross (2-Man) or 2 Net, 2 Gross + 1 Net (4-Man). Blank is Best Net.", "Best Net"],
+    ["Scramble %", "Scramble, Alternate Shot", "The handicap percentage for each player, lowest handicap first, like 35/15 for a pair or 40/30/20/10 for four. Blank uses those usual numbers.", "35/15"],
+    ["Team size", "Multi-Format Round", "2 or 4.", "2"],
+    ["Segments", "Multi-Format Round", "Which holes play which format, separated by semicolons: Scramble, Better Ball, Total Score or Alternate Shot (pairs only). A Scramble can end with its percentages (1-6 Scramble 35/15) and any other segment with its handicap (7-12 Better Ball 90%).", "1-6 Scramble; 7-12 Better Ball; 13-18 Total Score"],
+    ["Side A / Side B", "Ryder Cup", "The two sides' names. Blank is USA and Europe. A side can be renamed later in Admin.", "USA"],
+    ["Match handicap", "Match Play, Ryder Cup", "Strokes off the lowest, Full handicap (net) or Gross (no handicap). Blank is Strokes off the lowest.", "Strokes off the lowest"],
+    ["Points for a win / half", "Match Play, Ryder Cup", "Points a win and a half are worth. Blank is 1 and 0.5.", "1"],
+  ].forEach((c) => line(c));
+  line(["Ryder Cup: put each player's side in the Side column of the Players sheet. The matches themselves aren't in the workbook: once it is uploaded, make each day's matches in Admin → Games → Manage matches (\"Make matches from this day's foursomes\" pairs each foursome, two from each side, and you can change any pairing)."]);
+  line([""]);
   line(["Players sheet"], { bold: true, size: 12 });
   line(["Column", "Required?", "What to enter", "Example"], { bold: true, header: true });
   const cols = [
@@ -124,6 +161,7 @@ export async function buildWorkbookBuffer() {
     ["Charity", "No", "Optional text.", "Local Food Bank"],
     ["Code", "No", "The group's own access code, exactly 6 letters or numbers (capitals are fine either way). Leave it blank and the app makes a random one. Only the first player listed in each group is read. No two groups can share a code.", "BIRDIE"],
     ["Round", "No", "Which round this row is for, spelled the same as on the Rounds sheet. Blank means the active round. Ignored when multiple rounds is off.", "Saturday"],
+    ["Side", "No", "Only for a Ryder Cup on the Games sheet: which side this player is on, spelled the same as Side A or Side B there (USA or Europe unless you renamed them). A player has one side for the whole event.", "USA"],
   ];
   cols.forEach((c) => line(c));
   line([""]);
@@ -133,6 +171,7 @@ export async function buildWorkbookBuffer() {
     "• Every filled-in row on the Players sheet is read, so delete any practice rows before you upload. Columns the app doesn't use yet (like Team and Tee) are ignored.",
     "• A player is matched by full name. Uploading again updates their handicap, charity and team instead of adding them twice, and moves them if their group changed.",
     "• A row with no Foursome is added as a player but isn't put in a foursome.",
+    "• The Side column is only read when the Games sheet has a new Ryder Cup. A player with no Side isn't on either side (they can be added later in Admin).",
     "• An upload never deletes players. The Replace box on the upload screen (ticked by default) clears the round's foursomes first and rebuilds them from this file; untick it to only add and update.",
     "• Uploading the same workbook twice is safe: the second time there is nothing new to change.",
   ].forEach((t) => line([t]));
