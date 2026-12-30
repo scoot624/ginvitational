@@ -22,9 +22,9 @@ export const QUICK_HANDICAP_MODES = {
 
 /** How presses start in a match: never, when a side taps Press, or by themselves when a side goes 2 down. */
 export const QUICK_PRESS_MODES = {
-  off: "No presses",
-  manual: "Press when you want",
-  auto: "Auto-press at 2 down",
+  off: "Off",
+  manual: "Manual",
+  auto: "Auto",
 };
 
 const seq = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);

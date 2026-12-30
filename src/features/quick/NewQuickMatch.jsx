@@ -200,20 +200,18 @@ export function NewQuickMatch({ onStarted, onOpen }) {
             <Choice options={Object.entries(QUICK_PRESS_MODES)} value={presses} onChange={setPresses} />
             <div style={{ fontSize: 12, color: THEME.textMuted }}>
               {presses === "off"
-                ? "Just the three bets."
+                ? "Three bets only."
                 : presses === "manual"
-                ? "A Press button appears for whoever is behind in a bet. A press is a new bet from the next hole to the end of that nine (or the 18)."
-                : "When a side goes 2 down in a bet, a press starts by itself on the next hole. Each bet presses once this way."}
+                ? "Behind? Tap Press to start a new bet."
+                : "New bet starts at 2 down. Once per bet."}
             </div>
           </div>
 
           <div style={{ display: "grid", gap: 6 }}>
             <div style={{ fontSize: 12, color: THEME.textMuted }}>Birdie bet</div>
-            <Choice options={[[false, "No birdie bet"], [true, "Most birdies"]]} value={birdies} onChange={setBirdies} />
+            <Choice options={[[false, "Off"], [true, "On"]]} value={birdies} onChange={setBirdies} />
             <div style={{ fontSize: 12, color: THEME.textMuted }}>
-              {birdies
-                ? `One more bet: the side with more gross birdies over the round. Handicap strokes don't count, an eagle counts as one${perSide === 2 ? ", and every player's birdie counts" : ""}.`
-                : "Birdies only matter for winning holes."}
+              {birdies ? `Most birdies wins. No strokes.${perSide === 2 ? " Both partners count." : ""}` : "No birdie bet."}
             </div>
           </div>
 
