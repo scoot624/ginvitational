@@ -30,11 +30,11 @@ test('every format in the Format list has a name, and sits under the team size i
   }
 });
 
-test('Multi-Format Round is for 2 or 4, Match Play for 1 or 2, and the parked Ryder Cup is not offered', () => {
+test('Multi-Format Round is for 2 or 4, and Match Play and Ryder Cup are for 1 or 2', () => {
   const under = (f) => Object.entries(FORMATS_BY_TEAM_SIZE).filter(([, l]) => l.includes(f)).map(([s]) => Number(s));
   assert.deepEqual(under('composite'), [2, 4]);
   assert.deepEqual(under('match_play'), [1, 2]);
-  assert.deepEqual(under('ryder_cup'), []);
+  assert.deepEqual(under('ryder_cup'), [1, 2]);
 });
 
 test('2-Man Alternate Shot is a pairs-only game', () => {

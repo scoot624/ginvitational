@@ -594,7 +594,10 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
                                 gameTeamMembers={gameTeamMembers}
                                 foursomes={foursomes}
                                 foursomePlayers={foursomePlayers}
-                                onChanged={loadMatches}
+                                onChanged={async () => {
+                                  await loadMatches();
+                                  await loadGameTeamMembers(); // a late player added to a side
+                                }}
                               />
                             ) : (
                               <MatchSetupNotice />
