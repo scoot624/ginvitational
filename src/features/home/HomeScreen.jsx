@@ -1,15 +1,39 @@
 import { useEventDataContext } from "../../hooks/eventDataContext";
+import { PlayTodayPanel } from "./PlayTodayPanel";
+import { shownHomeView } from "../../lib/homeViews";
 import { THEME, styles } from "../../theme";
 
-// The Home screen.
+// The Home screen: a switch between "Play Today" (everyday matches) and the tournament.
 
-export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab }) {
+export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab, view, onView }) {
   const {
     loadBroadcast,
+    playToday,
   } = useEventDataContext();
+  const shown = shownHomeView(view, playToday);
 
   return (
           <div style={styles.homeCard}>
+            <div role="group" aria-label="Homepage view" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 16 }}>
+              {[
+                ["today", playToday.tabName],
+                ["tournament", "Tournament"],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  aria-pressed={shown === key}
+                  style={{ ...styles.bigBtn, padding: "10px 8px", fontSize: 15, borderRadius: 12, ...(shown === key ? { background: THEME.bg, border: `1px solid ${THEME.bg}`, color: THEME.chromeText } : { background: "transparent", color: THEME.textMuted }) }}
+                  onClick={() => onView(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {shown === "today" ? (
+              <PlayTodayPanel playToday={playToday} />
+            ) : (
+              <>
             <div style={{ textAlign: "center" }}>
               <img
                 src={logoSrc}
@@ -71,28 +95,22 @@ export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab }) 
               <button style={styles.bigBtn} onClick={() => setTab("code")}>
                 Enter Scores
               </button>
+            </div>
 
-              <button style={styles.bigBtn} onClick={() => setTab("admin")}>
+            <div style={{ marginTop: 14, textAlign: "center" }}>
+              <button
+                style={{ background: "none", border: "none", padding: "6px 12px", font: "inherit", fontSize: 14, color: THEME.textMuted, textDecoration: "underline", cursor: "pointer" }}
+                onClick={() => setTab("admin")}
+              >
                 Admin
               </button>
             </div>
 
-            <div style={{ ...styles.homeRule, marginTop: 16 }} />
-            <div style={{ marginTop: 14 }}>
-              <button
-                style={{ ...styles.bigBtn, width: "100%" }}
-                onClick={() => window.location.assign("/?quick=1")}
-              >
-                Quick Match
-              </button>
-              <div style={{ marginTop: 6, textAlign: "center", fontSize: 12, color: THEME.textMuted }}>
-                An everyday match with friends, not part of the tournament
-              </div>
-            </div>
-
-            <div style={{ marginTop: 14, textAlign: "center", fontSize: 12, color: THEME.textMuted }}>
+            <div style={{ marginTop: 10, textAlign: "center", fontSize: 12, color: THEME.textMuted }}>
               Manufacturers Golf &amp; CC
             </div>
+              </>
+            )}
           </div>
   );
 }

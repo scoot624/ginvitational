@@ -3,17 +3,39 @@
 // tournament data, so a Tuesday match never appears on the Ginvitational leaderboard or Broadcast.
 
 import { useEffect, useState } from "react";
+import { loadCachedPlayToday, readPlayToday, saveCachedPlayToday, saveHomeView } from "../../lib/homeViews";
+import { supabase } from "../../lib/supabase";
 import { QuickMatchGame } from "./QuickMatchGame";
 import { NewQuickMatch } from "./NewQuickMatch";
 import { matchIdFromSearch } from "../../lib/quickLinks";
+import { clearCurrentMatch } from "../../lib/quickStore";
 import { THEME, styles } from "../../theme";
 
 export default function QuickMatchApp() {
   const [matchId, setMatchId] = useState(() => matchIdFromSearch(window.location.search));
 
+  // Only the Play Today wording is asked for; no tournament data is loaded here.
+  const [playToday, setPlayToday] = useState(() => readPlayToday(loadCachedPlayToday()));
+  useEffect(() => {
+    supabase
+      .from("app_settings")
+      .select("play_today")
+      .eq("id", 1)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (error) return; // keeps what this phone saw last, or the defaults
+        saveCachedPlayToday(data?.play_today ?? null);
+        setPlayToday(readPlayToday(data?.play_today));
+      });
+  }, []);
+
   useEffect(() => {
     document.title = "Quick Match";
-    const onPop = () => setMatchId(matchIdFromSearch(window.location.search));
+    const onPop = () => {
+      const id = matchIdFromSearch(window.location.search);
+      if (!id) clearCurrentMatch(); // Back out of a match is leaving it
+      setMatchId(id);
+    };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -24,6 +46,7 @@ export default function QuickMatchApp() {
     window.scrollTo(0, 0);
   };
   const home = () => {
+    clearCurrentMatch();
     window.history.pushState({}, "", "/?quick=1");
     setMatchId(null);
     window.scrollTo(0, 0);
@@ -35,10 +58,15 @@ export default function QuickMatchApp() {
         <div style={{ ...styles.headerRow, marginBottom: 4 }}>
           <div>
             <div style={{ ...styles.brandTitle, fontSize: 30 }}>Quick Match</div>
-            <div style={styles.brandSub}>Manufacturers Golf &amp; CC</div>
+            <div style={styles.brandSub}>{`${playToday.heading} ${playToday.subheading}`}</div>
           </div>
-          <a href="/" style={{ ...styles.navBtn, textDecoration: "none", fontSize: 13 }}>
-            The Ginvitational
+          <a
+            href="/"
+            onClick={() => {
+              clearCurrentMatch();
+              saveHomeView("today", playToday.switchedAt);
+            }} style={{ ...styles.navBtn, textDecoration: "none", fontSize: 13 }}>
+            ‹ {playToday.tabName}
           </a>
         </div>
 

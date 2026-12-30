@@ -1,6 +1,8 @@
 // What a phone remembers for Quick Match, on that phone only (nothing about people is kept on the server):
 //   matches  the matches this phone started or opened in the last 3 days, so "My recent matches" can reopen them
 //   players  names and handicaps typed before, so the next match is a tap, not typing
+//   current  the match on screen, so a reload or reopening the app goes straight back to it
+//   draft    scores typed but not saved yet, so a reload doesn't lose them
 // Every read and write is wrapped, because storage can be blocked (private browsing, some in-app browsers); when it is,
 // each function quietly does nothing and Quick Match works exactly the same, it just forgets. Tested in tests/quickStore.test.mjs.
 
@@ -87,4 +89,74 @@ export function rememberPlayers(players, { storage } = {}) {
 export function forgetPlayer(name, { storage } = {}) {
   const k = String(name || "").trim().toLowerCase();
   writeList(QUICK_PLAYERS_KEY, loadSavedPlayers({ storage }).filter((p) => p.name.toLowerCase() !== k), storage);
+}
+
+// ---------------------------------------------------------------- the match you're in
+
+export const QUICK_CURRENT_KEY = "ginvitational_quick_current";
+export const QUICK_DRAFT_KEY = "ginvitational_quick_draft";
+export const QUICK_CURRENT_MAX_MS = 12 * 60 * 60 * 1000; // since it was last on screen: longer than any round
+
+function readObject(key, storage) {
+  try {
+    const s = store(storage);
+    const raw = s ? s.getItem(key) : null;
+    const v = raw ? JSON.parse(raw) : null;
+    return v && typeof v === "object" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function remove(key, storage) {
+  try {
+    const s = store(storage);
+    if (s) s.removeItem(key);
+  } catch {
+    /* blocked storage */
+  }
+}
+
+/** The match now on screen (called again while it stays there, which keeps it fresh). */
+export function saveCurrentMatch(id, { now = Date.now(), storage } = {}) {
+  if (validId(id)) writeList(QUICK_CURRENT_KEY, { id: id.toLowerCase(), at: now }, storage);
+}
+
+/** The id of the match this phone was in, or null (none, left on purpose, or not looked at for 12 hours). */
+export function loadCurrentMatch({ now = Date.now(), storage } = {}) {
+  const v = readObject(QUICK_CURRENT_KEY, storage);
+  if (!v) return null;
+  if (!validId(v.id) || !Number.isFinite(v.at) || now - v.at >= QUICK_CURRENT_MAX_MS) {
+    remove(QUICK_CURRENT_KEY, storage);
+    return null;
+  }
+  return v.id.toLowerCase();
+}
+
+/** Leaving the match on purpose. */
+export function clearCurrentMatch(storage) {
+  remove(QUICK_CURRENT_KEY, storage);
+}
+
+/** Keeps what is typed and not yet saved: { hole: { playerPosition: "4" } }. Nothing typed removes this match's entry. */
+export function saveQuickDraft(id, drafts, { storage } = {}) {
+  if (!validId(id)) return;
+  if (!drafts || Object.keys(drafts).length === 0) {
+    if (readObject(QUICK_DRAFT_KEY, storage)?.id === id.toLowerCase()) remove(QUICK_DRAFT_KEY, storage);
+    return;
+  }
+  writeList(QUICK_DRAFT_KEY, { id: id.toLowerCase(), drafts }, storage);
+}
+
+/** This match's typed-but-unsaved scores, or {}. */
+export function loadQuickDraft(id, { storage } = {}) {
+  const v = readObject(QUICK_DRAFT_KEY, storage);
+  if (!v || v.id !== String(id).toLowerCase() || !v.drafts || typeof v.drafts !== "object") return {};
+  const clean = {};
+  for (const [hole, row] of Object.entries(v.drafts)) {
+    if (!(+hole >= 1 && +hole <= 18) || !row || typeof row !== "object") continue;
+    const typed = Object.entries(row).filter(([i, s]) => /^[0-3]$/.test(i) && typeof s === "string" && /^\d{0,2}$/.test(s));
+    if (typed.length) clean[hole] = Object.fromEntries(typed);
+  }
+  return clean;
 }

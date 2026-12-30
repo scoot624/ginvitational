@@ -11,7 +11,7 @@ import { PARS, STROKE_INDEX } from "../../lib/course";
 import { hcpLabel } from "../../lib/golf";
 import { computeNassau, moneySummary, nassauSummary, playOrder } from "../../lib/nassau";
 import { quickMatchLink } from "../../lib/quickLinks";
-import { forgetMatch, rememberMatch } from "../../lib/quickStore";
+import { clearCurrentMatch, forgetMatch, loadQuickDraft, rememberMatch, saveCurrentMatch, saveQuickDraft } from "../../lib/quickStore";
 import { SIDE_COLOR } from "../match/sideColor";
 import { FONT_DISPLAY, THEME, styles } from "../../theme";
 
@@ -205,7 +205,8 @@ function HoleNav({ result, hole, setHole }) {
 }
 
 function ScoreEntry({ match, result, hole, setHole, onSaved, id, setPoll }) {
-  const [drafts, setDrafts] = useState({}); // hole -> { playerIndex: "4" } typed but not saved
+  const [drafts, setDrafts] = useState(() => loadQuickDraft(id)); // hole -> { playerIndex: "4" } typed but not saved
+  useEffect(() => saveQuickDraft(id, drafts), [id, drafts]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
@@ -437,13 +438,16 @@ export function QuickMatchGame({ id, onHome }) {
         const m = await loadQuickMatch(id);
         if (stop || mine !== seq.current) return;
         if (!m) {
+          clearCurrentMatch();
           setState("gone");
           return;
         }
         setMatch(m);
         setState("ready");
         setLoadError("");
-        setHole((h) => h ?? firstHole(m));
+        saveCurrentMatch(id);
+        const unsaved = Number(Object.keys(loadQuickDraft(id))[0]); // reopen on the hole with typed scores
+        setHole((h) => h ?? (unsaved || firstHole(m)));
         const r = compute(m);
         rememberMatch({ id, title: `${r.nameA} v ${r.nameB}` });
       } catch (e) {

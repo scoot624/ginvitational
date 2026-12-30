@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { buildScoresByPlayer } from "../lib/gameCalc";
 import { creditMap, drinksForRound, normalizeDrinking } from "../lib/drinks";
 import { columnsSince, defaultAppSettings } from "../lib/settingsRegistry";
+import { loadCachedPlayToday, readPlayToday, saveCachedPlayToday } from "../lib/homeViews";
 import { clampInt } from "../lib/golf";
 import { buildLeaderboardRows } from "../lib/leaderboard";
 import { useDrinkLogging } from "./useDrinkLogging";
@@ -31,6 +32,10 @@ export function useEventData({ tab }) {
   const [broadcastMsgs, setBroadcastMsgs] = useState([]);
   const [broadcastLoaded, setBroadcastLoaded] = useState(false);
   const [brandingReady, setBrandingReady] = useState(true);
+  // The "Play Today" side of the homepage (migration 0018). Starts from what this phone saw last, so it doesn't flicker.
+  const [playTodayRaw, setPlayTodayRaw] = useState(() => loadCachedPlayToday());
+  const [playTodayReady, setPlayTodayReady] = useState(true);
+  const playToday = useMemo(() => readPlayToday(playTodayRaw), [playTodayRaw]);
   // Foursomes data (admin + enter scores)
   const [foursomes, setFoursomes] = useState([]);
   const [foursomePlayers, setFoursomePlayers] = useState([]);
@@ -262,7 +267,21 @@ export function useEventData({ tab }) {
     setBrandingReady(used.branding);
     setDrinkingColumnReady(used.drinking);
     setAppSettings(data || defaultAppSettings());
+    await loadPlayToday();
     return { ok: true, where: "app_settings" };
+  }
+
+  // Asked for on its own, so a database without the column only loses the renaming, nothing else.
+  async function loadPlayToday() {
+    const { data, error } = await supabase.from("app_settings").select("play_today").eq("id", 1).maybeSingle();
+    if (error) {
+      // 42703 = no such column: the one-time change hasn't been run. Anything else (a bad signal) keeps what we had.
+      if (error.code === "42703" || /play_today/.test(error.message || "")) setPlayTodayReady(false);
+      return;
+    }
+    setPlayTodayReady(true);
+    setPlayTodayRaw(data?.play_today ?? null);
+    saveCachedPlayToday(data?.play_today ?? null);
   }
 
   async function loadBroadcast() {
@@ -467,6 +486,9 @@ export function useEventData({ tab }) {
     setBroadcastLoaded,
     brandingReady,
     setBrandingReady,
+    playToday,
+    playTodayReady,
+    loadPlayToday,
     foursomes,
     setFoursomes,
     foursomePlayers,
