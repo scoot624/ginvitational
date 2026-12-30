@@ -68,6 +68,10 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
 
   // Match Play / Ryder Cup
   const [openMatchGameId, setOpenMatchGameId] = useState(null);
+  // Renaming a Ryder Cup's two sides after the game exists (the players on each side stay exactly as they are)
+  const [renameGameId, setRenameGameId] = useState(null);
+  const [renameA, setRenameA] = useState("");
+  const [renameB, setRenameB] = useState("");
 
   const [newGameMatchMode, setNewGameMatchMode] = useState("off_lowest");
 
@@ -476,6 +480,32 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
 
   // Admin already passed the PIN gate to get here, so this is a free toggle
   // (no re-prompt) — the passcode gate lives on the public Leaderboard side.
+  function startRename(g) {
+    setRenameGameId(g.id);
+    setRenameA(g.config?.sideA?.name || "");
+    setRenameB(g.config?.sideB?.name || "");
+  }
+
+  async function saveSideNames(g) {
+    const a = renameA.trim();
+    const b = renameB.trim();
+    if (!a || !b) return setGamesMsg("Each side needs a name.");
+    if (a.toLowerCase() === b.toLowerCase()) return setGamesMsg("The two sides need different names.");
+    const config = { ...(g.config || {}), sideA: { ...(g.config?.sideA || {}), name: a }, sideB: { ...(g.config?.sideB || {}), name: b } };
+    setGamesMsg("Saving…");
+    const { error } = await supabase.from("games").update({ config }).eq("id", g.id);
+    if (error) return setGamesMsg(`Error renaming: ${errToText(error)}`);
+    // the sides' team rows carry the same names (used wherever a team is listed)
+    for (const [side, name] of [["sideA", a], ["sideB", b]]) {
+      const teamId = config[side]?.teamId;
+      if (teamId) await supabase.from("game_teams").update({ name }).eq("id", teamId);
+    }
+    setRenameGameId(null);
+    await loadGames();
+    await loadGameTeams();
+    setGamesMsg(`Sides are now "${a}" and "${b}" ✅`);
+  }
+
   async function toggleGameLocked(game) {
     if (!adminOn) return alert("Admin only.");
     const { error } = await supabase.from("games").update({ locked: !game.locked }).eq("id", game.id);
@@ -564,6 +594,11 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
                         </div>
 
                         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          {g.format === "ryder_cup" ? (
+                            <button style={styles.smallBtn} onClick={() => (renameGameId === g.id ? setRenameGameId(null) : startRename(g))}>
+                              {renameGameId === g.id ? "Cancel rename" : "Rename sides"}
+                            </button>
+                          ) : null}
                           <button style={styles.smallBtn} onClick={() => toggleGameLocked(g)}>
                             {g.locked ? "Unlock" : "Lock"}
                           </button>
@@ -572,6 +607,24 @@ export function GamesSection({ adminOn, openAdminSection, setOpenAdminSection })
                           </button>
                         </div>
                       </div>
+                      {renameGameId === g.id && g.format === "ryder_cup" ? (
+                        <div style={{ marginTop: 10, display: "grid", gap: 8 }}>
+                          <div style={{ display: "grid", gap: 8, gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)" }}>
+                            <label style={styles.label}>
+                              Side A
+                              <input style={styles.input} value={renameA} onChange={(e) => setRenameA(e.target.value)} />
+                            </label>
+                            <label style={styles.label}>
+                              Side B
+                              <input style={styles.input} value={renameB} onChange={(e) => setRenameB(e.target.value)} />
+                            </label>
+                          </div>
+                          <div style={styles.helpText}>Only the names change. Who is on each side, and every match, stays as it is.</div>
+                          <button style={{ ...styles.smallBtn, minHeight: 44 }} onClick={() => saveSideNames(g)}>
+                            Save names
+                          </button>
+                        </div>
+                      ) : null}
                       {isMatchFormat(g.format) && (
                         <div style={{ marginTop: 10 }}>
                           <button
