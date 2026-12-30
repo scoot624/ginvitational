@@ -32,6 +32,20 @@ export async function saveQuickHole(id, hole, scores) {
   return data;
 }
 
+/** Adds a press (manual presses only; needs migration 0017). press: { id, of, from, by }. Returns the match's list of presses. */
+export async function addQuickPress(id, press) {
+  const { data, error } = await supabase.rpc("quick_match_add_press", { p_id: id, p_press: press });
+  if (error) fail(error);
+  return data;
+}
+
+/** Cancels a press, and any press made from it. Returns the match's list of presses. */
+export async function removeQuickPress(id, pressId) {
+  const { data, error } = await supabase.rpc("quick_match_remove_press", { p_id: id, p_press_id: pressId });
+  if (error) fail(error);
+  return data;
+}
+
 export async function deleteQuickMatch(id) {
   const { error } = await supabase.rpc("quick_match_delete", { p_id: id });
   if (error) fail(error);

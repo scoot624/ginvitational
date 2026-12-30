@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { QuickSetupNotice } from "./QuickSetupNotice";
 import { createQuickMatch } from "./quickApi";
-import { QUICK_HANDICAP_MODES, buildNewMatch } from "../../lib/nassau";
+import { QUICK_HANDICAP_MODES, QUICK_PRESS_MODES, buildNewMatch } from "../../lib/nassau";
 import { forgetMatch, forgetPlayer, loadRecentMatches, loadSavedPlayers, rememberMatch, rememberPlayers } from "../../lib/quickStore";
 import { hcpLabel } from "../../lib/golf";
 import { SIDE_COLOR } from "../match/sideColor";
@@ -48,6 +48,9 @@ export function NewQuickMatch({ onStarted, onOpen }) {
   const [rows, setRows] = useState(emptyRows);
   const [handicapMode, setHandicapMode] = useState("off_lowest");
   const [startHole, setStartHole] = useState(1);
+  const [presses, setPresses] = useState("off");
+  const [birdies, setBirdies] = useState(false);
+  const [values, setValues] = useState({ front: "", back: "", overall: "", birdies: "" });
   const [error, setError] = useState("");
   const [notSetUp, setNotSetUp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -66,7 +69,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
 
   const start = async () => {
     setError("");
-    const built = buildNewMatch({ perSide, rows, handicapMode, startHole });
+    const built = buildNewMatch({ perSide, rows, handicapMode, startHole, presses, birdies, values });
     if (built.error) {
       setError(built.error);
       nameRefs.current[built.field]?.focus();
@@ -189,6 +192,52 @@ export function NewQuickMatch({ onStarted, onOpen }) {
               {handicapMode === "off_lowest"
                 ? "The lowest handicap plays to scratch; everyone else gets the difference as strokes, on the hardest holes first."
                 : "Everyone plays off scratch: the lowest gross score wins each hole."}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>Presses</div>
+            <Choice options={Object.entries(QUICK_PRESS_MODES)} value={presses} onChange={setPresses} />
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>
+              {presses === "off"
+                ? "Just the three bets."
+                : presses === "manual"
+                ? "A Press button appears for whoever is behind in a bet. A press is a new bet from the next hole to the end of that nine (or the 18)."
+                : "When a side goes 2 down in a bet, a press starts by itself on the next hole. Each bet presses once this way."}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>Birdie bet</div>
+            <Choice options={[[false, "No birdie bet"], [true, "Most birdies"]]} value={birdies} onChange={setBirdies} />
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>
+              {birdies
+                ? `One more bet: the side with more gross birdies over the round. Handicap strokes don't count, an eagle counts as one${perSide === 2 ? ", and every player's birdie counts" : ""}.`
+                : "Birdies only matter for winning holes."}
+            </div>
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>Bet values (optional)</div>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${birdies ? 4 : 3}, minmax(0, 1fr))`, gap: 8 }}>
+              {[["front", "Front 9"], ["back", "Back 9"], ["overall", "Overall"], ...(birdies ? [["birdies", "Birdies"]] : [])].map(([key, label]) => (
+                <label key={key} style={styles.label}>
+                  {label} $
+                  <input
+                    style={{ ...styles.input, width: "100%", minWidth: 0, boxSizing: "border-box", textAlign: "center" }}
+                    value={values[key]}
+                    inputMode="numeric"
+                    maxLength={4}
+                    autoComplete="off"
+                    placeholder="0"
+                    onChange={(e) => setValues((v) => ({ ...v, [key]: e.target.value.replace(/\D/g, "") }))}
+                  />
+                </label>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>
+              {perSide === 2 ? "The amount is per player. " : ""}
+              {presses !== "off" ? "A press is worth the same as the bet it came from. " : ""}The app only keeps score; no money moves through it.
             </div>
           </div>
 

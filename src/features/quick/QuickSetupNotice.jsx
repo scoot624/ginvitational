@@ -3,17 +3,22 @@
 
 import { useState } from "react";
 import quickMatchSql from "../../../supabase/migrations/0016_add_quick_match.sql?raw";
+import pressesSql from "../../../supabase/migrations/0017_add_quick_match_presses.sql?raw";
 import { THEME, styles } from "../../theme";
 
-export function QuickSetupNotice() {
+/** which: "match" (the first Quick Match setup, 0016) or "presses" (0017, needed to press by hand). */
+export function QuickSetupNotice({ which = "match" }) {
   const [copied, setCopied] = useState(false);
+  const sql = which === "presses" ? pressesSql : quickMatchSql;
   return (
     <div style={{ ...styles.card, border: `1px solid ${THEME.danger}` }}>
       <div style={styles.cardTitle}>One-time setup needed</div>
       <div style={styles.helpText}>
-        Quick Match needs one new table and four small functions in the database. In Supabase, open <b>SQL Editor</b>,
-        paste the text below and click <b>Run</b>, then come back here and reload this page. It doesn't change anything the
-        tournament uses.
+        {which === "presses"
+          ? "Pressing by hand needs one small addition to the database. "
+          : "Quick Match needs one new table and four small functions in the database. "}
+        In Supabase, open <b>SQL Editor</b>, paste the text below and click <b>Run</b>, then come back here and reload this page. It
+        doesn't change anything the tournament uses.
       </div>
       <pre
         style={{
@@ -29,12 +34,12 @@ export function QuickSetupNotice() {
           overflowY: "auto",
         }}
       >
-        {quickMatchSql}
+        {sql}
       </pre>
       <button
         style={{ ...styles.smallBtn, marginTop: 8, minHeight: 44 }}
         onClick={() => {
-          Promise.resolve(navigator.clipboard?.writeText(quickMatchSql)).then(
+          Promise.resolve(navigator.clipboard?.writeText(sql)).then(
             () => setCopied(true),
             () => setCopied(false)
           );
