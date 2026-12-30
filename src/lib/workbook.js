@@ -6,14 +6,16 @@ import { normalizeDrinking } from "./drinks.js";
 import { clampInt } from "./golf.js";
 import { listLabel, readBrowserSetting, settingFor, workbookSettings } from "./settingsRegistry.js";
 import { excelTimeToDbTime, fullNameFromRow } from "./teeSheet.js";
+import { teamPool } from "./teamBuilder.js";
+import { GAMES_SHEET, parseGameRows, planGames } from "./workbookGames.js";
 import { CODE_LENGTH, cleanCode } from "./util.js";
 
-export const SHEET = { players: "Players", settings: "Settings", rounds: "Rounds", teeSheet: "Tee Sheet", guide: "How to fill this in" };
+export const SHEET = { players: "Players", settings: "Settings", rounds: "Rounds", games: GAMES_SHEET, teeSheet: "Tee Sheet", guide: "How to fill this in" };
 
-// Sheets that aren't the players sheet. Games, Course, Instructions and Lists belong to later parts of the workbook and are ignored.
-const OTHER_SHEETS = [SHEET.settings, SHEET.rounds, SHEET.guide, "Games", "Course", "Instructions", "Lists"];
+// Sheets that aren't the players sheet. Course, Instructions and Lists belong to later parts of the workbook and are ignored.
+const OTHER_SHEETS = [SHEET.settings, SHEET.rounds, SHEET.games, SHEET.guide, "Course", "Instructions", "Lists"];
 
-/** [heading, key] for every column of the Players sheet. Code and Round are optional. */
+/** [heading, key] for every column of the Players sheet. Code, Round and Side are optional. */
 export const TEE_COLUMNS = [
   ["Foursome", "foursome"],
   ["Tee Time", "tee_time"],
@@ -24,13 +26,14 @@ export const TEE_COLUMNS = [
   ["Charity", "charity"],
   ["Code", "code"],
   ["Round", "round"],
+  ["Side", "side"],
 ];
 export const SETTINGS_COLUMNS = ["Section", "Setting", "Value", "Default", "Allowed values", "Notes", "Key"];
 export const ROUNDS_COLUMNS = ["Round", "Active"];
 
 // The columns the app reads. "team" is the foursome in an old one-sheet file; next to a Foursome column it's the game team,
 // which (like "tee") the app doesn't use yet.
-const USED_COLUMNS = ["foursome", "team", "tee_time", "starting_hole", "first_name", "last_name", "handicap", "charity", "code", "round"];
+const USED_COLUMNS = ["foursome", "team", "tee_time", "starting_hole", "first_name", "last_name", "handicap", "charity", "code", "round", "side"];
 const NOT_USED_YET = { team: "Team", tee: "Tee" };
 
 const norm = (s) => String(s ?? "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -258,11 +261,16 @@ export function parseWorkbook(sheets) {
   }
   if (rounds.filter((r) => r.active).length > 1) problem("error", SHEET.rounds, null, "More than one round is marked Active. Only one can be.");
 
+  // ---- Games ----
+  const gameRows = findSheet(sheets, SHEET.games);
+  const gamesParsed = parseGameRows(gameRows || []);
+  problems.push(...gamesParsed.problems);
+
   // ---- Players (a one-sheet file like the old template is read from its first sheet) ----
   const playersName = playersSheetName(Object.keys(sheets));
   const playerRows = playersName ? sheets[playersName] : [];
   const tee = [];
-  if (!playersName && !settingRows) problem("error", null, null, "That file has no Players sheet and no Settings sheet, so there is nothing to import.");
+  if (!playersName && !settingRows && !(gameRows && gameRows.length > 0)) problem("error", null, null, "That file has no Players sheet, Settings sheet or Games sheet, so there is nothing to import.");
   if (playersName && playerRows.length > 0) {
     const headers = playerRows.headers || [...new Set(playerRows.flatMap((r) => Object.keys(r)))].filter((k) => k !== "_row");
     const has = (k) => headers.includes(k);
@@ -297,7 +305,7 @@ export function parseWorkbook(sheets) {
     }
   }
 
-  return { settings, rounds, tee, problems, playersSheet: playersName };
+  return { settings, rounds, tee, games: gamesParsed.specs, problems, playersSheet: playersName };
 }
 
 // ------------------------------------------------------------------------------------------------------------------
@@ -524,6 +532,20 @@ export function planWorkbook(parsed, ctx) {
     tee.push({ roundLabel: label, roundId, rows, groups: [...groups.values()], moves, changes, clearing });
   }
 
+  // ---- games (made after the players, because a team game's teams come from the foursomes) ----
+  const lastTee = tee[tee.length - 1];
+  const pool = lastTee
+    ? lastTee.groups.map((g) => ({ label: g.name, members: g.players.map((p) => ({ name: p.name, handicap: p.handicap })) }))
+    : teamPool(ctx.players || [], ctx.foursomes || [], ctx.foursomePlayers || [], currentActive?.id).teams.map((t) => ({ label: t.label, members: t.members.map((m) => ({ name: m.name, handicap: m.handicap })) }));
+  const sideRows = tee.flatMap((t) => t.rows.map((r) => ({ name: fullNameFromRow(r), side: String(r.side ?? "").trim(), row: r._row })));
+  const gamePlan = planGames(parsed.games || [], { existingGames: ctx.games || [], matchReady: ctx.matchReady !== false, pool, sideRows });
+  problems.push(...gamePlan.problems);
+  const newGames = gamePlan.games.filter((g) => g.action === "create");
+  const multiGameOn = changedTo("multiGame") ?? !!appSettings.multi_game_enabled;
+  if (newGames.length > 0 && !multiGameOn && (ctx.games || []).length + newGames.length > 1) {
+    problem("warn", SHEET.games, null, "More than one game is set up, but \"Enable multiple games for this event\" is No, so Admin's Add Game builder stays hidden. Set it to Yes on the Settings sheet to keep adding games there.");
+  }
+
   const errors = problems.filter((p) => p.level === "error");
   const warnings = problems.filter((p) => p.level !== "error");
   const counts = {
@@ -538,7 +560,9 @@ export function planWorkbook(parsed, ctx) {
     moves: tee.reduce((n, t) => n + t.moves.length, 0),
     codeChanges: tee.reduce((n, t) => n + t.groups.filter((g) => g.codeChange).length, 0),
     cleared: tee.reduce((n, t) => n + t.clearing, 0),
+    newGames: newGames.length,
+    existingGames: gamePlan.games.length - newGames.length,
   };
-  const nothingToDo = settingChanges.length === 0 && roundsToAdd.length === 0 && !activeRoundLabel && tee.every((t) => !t.changes);
-  return { settingChanges, roundsToAdd, activeRoundLabel, multiRound, replace: replacing, tee, counts, problems, errors, warnings, ok: errors.length === 0, nothingToDo };
+  const nothingToDo = settingChanges.length === 0 && roundsToAdd.length === 0 && !activeRoundLabel && tee.every((t) => !t.changes) && newGames.length === 0;
+  return { settingChanges, roundsToAdd, activeRoundLabel, multiRound, replace: replacing, tee, games: gamePlan.games, counts, problems, errors, warnings, ok: errors.length === 0, nothingToDo };
 }

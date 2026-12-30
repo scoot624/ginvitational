@@ -5,6 +5,7 @@ import { settingFor, writeBrowserSetting } from "../../lib/settingsRegistry";
 import { buildSettingsUpdate } from "../../lib/workbook";
 import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
+import { applyGamePlans } from "./applyGames";
 import { runTeeSheetImport } from "./runTeeSheetImport";
 
 /** Fired on the window after an import changes a setting kept on this device, so screens showing it can re-read it. */
@@ -57,7 +58,14 @@ export async function applyWorkbookPlan(plan, { appSettings, rounds, foursomes, 
       lines.push(`${plan.multiRound ? `${t.roundLabel}: ` : ""}${last.replace(/^Import complete ✅ /, "")}`);
     }
 
-    // 3. settings, the same way Admin saves them: with the event, or (a per-device choice like the QR code) on this device
+    // 3. games (their teams are made from the foursomes just saved, a Ryder Cup's sides from the Side column)
+    if ((plan.games || []).some((g) => g.action === "create")) {
+      const made = await applyGamePlans(plan.games);
+      lines.push(...made.lines);
+      if (!made.ok) return stop("The games couldn't all be made.");
+    }
+
+    // 4. settings, the same way Admin saves them: with the event, or (a per-device choice like the QR code) on this device
     if (plan.settingChanges.length > 0) {
       const update = buildSettingsUpdate(plan.settingChanges, appSettings);
       if (Object.keys(update).length > 0) {
