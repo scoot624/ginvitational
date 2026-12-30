@@ -24,7 +24,7 @@ const toDraft = (p) => ({
   logo: p.logo,
 });
 
-export function PlayTodaySection({ adminOn, openAdminSection, setOpenAdminSection }) {
+export function PlayTodaySection({ adminOn, openAdminSection, setOpenAdminSection, logoSrc }) {
   const { playToday, playTodayReady, loadPlayToday } = useEventDataContext();
   const [draft, setDraft] = useState(() => toDraft(playToday));
   const [msg, setMsg] = useState("");
@@ -87,8 +87,9 @@ export function PlayTodaySection({ adminOn, openAdminSection, setOpenAdminSectio
           ))}
 
           <div style={{ display: "grid", gap: 8 }}>
-            <span style={styles.label}>Logo (optional)</span>
-            {draft.logo ? <img src={draft.logo} alt="Play Today logo" style={{ maxWidth: 140, maxHeight: 110, objectFit: "contain" }} /> : null}
+            <span style={styles.label}>Logo</span>
+            <img src={draft.logo || logoSrc} alt="Play Today logo" style={{ maxWidth: 140, maxHeight: 110, objectFit: "contain" }} />
+            <span style={styles.helpText}>{draft.logo ? "Its own logo." : "Same as the tournament logo. Upload a file to use a different one here."}</span>
             <input
               type="file"
               aria-label="Play Today logo file"
@@ -100,7 +101,7 @@ export function PlayTodaySection({ adminOn, openAdminSection, setOpenAdminSectio
             />
             {draft.logo ? (
               <button style={{ ...styles.smallBtn, justifySelf: "start" }} onClick={() => set("logo", null)}>
-                Remove logo
+                Use the tournament logo
               </button>
             ) : null}
           </div>

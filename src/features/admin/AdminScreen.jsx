@@ -220,7 +220,7 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
           <LogoSection adminOn={adminOn} customLogo={customLogo} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} logoSrc={logoSrc} />
 
           {/* The everyday side of the homepage */}
-          <PlayTodaySection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
+          <PlayTodaySection adminOn={adminOn} logoSrc={logoSrc} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
 
           {/* Handicap Basis */}
           <HandicapBasisSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />

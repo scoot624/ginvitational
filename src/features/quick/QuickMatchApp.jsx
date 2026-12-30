@@ -3,7 +3,7 @@
 // tournament data, so a Tuesday match never appears on the Ginvitational leaderboard or Broadcast.
 
 import { useEffect, useState } from "react";
-import { loadCachedPlayToday, readPlayToday, saveCachedPlayToday, saveHomeView } from "../../lib/homeViews";
+import { PLAY_TODAY_DEFAULTS, loadCachedPlayToday, readPlayToday, saveCachedPlayToday, saveHomeView } from "../../lib/homeViews";
 import { supabase } from "../../lib/supabase";
 import { QuickMatchGame } from "./QuickMatchGame";
 import { NewQuickMatch } from "./NewQuickMatch";
@@ -58,7 +58,7 @@ export default function QuickMatchApp() {
         <div style={{ ...styles.headerRow, marginBottom: 4 }}>
           <div>
             <div style={{ ...styles.brandTitle, fontSize: 30 }}>Quick Match</div>
-            <div style={styles.brandSub}>{`${playToday.heading} ${playToday.subheading}`}</div>
+            <div style={styles.brandSub}>{playToday.heading === PLAY_TODAY_DEFAULTS.heading ? `${playToday.heading} ${playToday.subheading}` : `${playToday.heading} · ${playToday.subheading}`}</div>
           </div>
           <a
             href="/"

@@ -10,7 +10,8 @@ const dayLabel = (at, now) => {
   return days <= 0 ? "Today" : days === 1 ? "Yesterday" : `${days} days ago`;
 };
 
-export function PlayTodayPanel({ playToday }) {
+// Its logo is the tournament's unless Admin has uploaded a different one for this side.
+export function PlayTodayPanel({ playToday, tournamentLogo, builtInLogo }) {
   const [{ now, recent }] = useState(() => ({ now: Date.now(), recent: loadRecentMatches() })); // read once per visit
   const latest = recent[0] && now - recent[0].at < QUICK_CURRENT_MAX_MS ? recent[0] : null;
   const older = latest ? recent.slice(1) : recent;
@@ -18,9 +19,12 @@ export function PlayTodayPanel({ playToday }) {
   return (
     <>
       <div style={{ textAlign: "center" }}>
-        {playToday.logo ? (
-          <img src={playToday.logo} alt={`${playToday.heading} logo`} style={{ width: 210, height: "auto", maxHeight: 160, objectFit: "contain", display: "block", margin: "0 auto" }} />
-        ) : null}
+        <img
+          src={playToday.logo || tournamentLogo}
+          alt={`${playToday.heading} logo`}
+          // same size and, for the built-in spool, the same nudge as the Tournament side, so switching tabs doesn't jump
+          style={{ width: 210, height: "auto", maxHeight: 200, objectFit: "contain", display: "block", margin: "0 auto", transform: !playToday.logo && builtInLogo ? "translateX(22px)" : "none" }}
+        />
         <div style={styles.homeTitle}>{playToday.heading}</div>
         <div style={styles.homeSub}>{playToday.subheading}</div>
         <div style={styles.homeRule} />
