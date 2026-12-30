@@ -21,6 +21,7 @@ import { buildScoresByPlayer, computeGameRows } from "./lib/gameCalc";
 import { activeGamesOf, buildGameResults } from "./lib/gameResults";
 import { isMatchFormat, isSharedBallFormat, isTeamFormat } from "./lib/gameConfig";
 import { buildTeamHoleScores, computeTeamEvents } from "./lib/teamBroadcast";
+import { computeMatchEvents } from "./lib/matchBroadcast";
 import { clearAdminUnlocked, clearDraft, clearSession, isAdminUnlocked, loadDraft, loadSession, saveDraft, saveSession, setAdminUnlocked } from "./lib/sessionStore";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
@@ -281,7 +282,7 @@ export default function App() {
               pointsHalf: cfg.pointsHalf ?? 0.5,
             }
           );
-          return { match: m, result, roundId: m.round_id };
+          return { match: m, result, roundId: m.round_id, sideA, sideB };
         });
       out.set(g.id, entries);
     }
@@ -347,7 +348,7 @@ export default function App() {
   const liveRef = useRef(null);
   const tickBusyRef = useRef(false);
   useEffect(() => {
-    liveRef.current = { leaderboardRows, scores, players, rounds, foursomes, foursomePlayers, broadcastMsgs, eventName, fieldOffset, drinksView, drinking, games, gameCtxBase, scoresByRoundThenPlayer, creditByRound };
+    liveRef.current = { leaderboardRows, scores, players, rounds, foursomes, foursomePlayers, broadcastMsgs, eventName, fieldOffset, drinksView, drinking, games, gameCtxBase, scoresByRoundThenPlayer, creditByRound, matchEntriesByGame, multiRound: !!appSettings.multi_round_enabled };
   });
 
   async function insertBroadcastRows(rows) {
@@ -425,7 +426,10 @@ export default function App() {
       // player-by-player cards carry on only if an individual game is running too. A locked game stays quiet.
       const activeGames = activeGamesOf(s.games);
       const teamGames = activeGames.filter((g) => isTeamFormat(g.format) && !g.locked);
-      const mixed = activeGames.some((g) => isTeamFormat(g.format));
+      const matchGames = activeGames.filter((g) => isMatchFormat(g.format) && !g.locked);
+      // A Match Play / Ryder Cup game is about matches, not about who leads the field: like a team game, it turns the
+      // player-by-player cards off (unless an individual game is running too).
+      const mixed = activeGames.some((g) => isTeamFormat(g.format) || isMatchFormat(g.format));
       const individualGame = activeGames.find((g) => (g.format === "individual_net" || g.format === "individual_gross") && !g.locked);
       const runIndividual = !mixed || !!individualGame;
       const multiGame = activeGames.length > 1;
@@ -481,6 +485,40 @@ export default function App() {
               prevRanks: new Map(before.filter((r) => r.holesPlayed > 0).map((r) => [r.id, r.displayRank])),
               fieldTeamIds: new Set(teamRows.filter((r) => r.members.some((m) => fieldIds.has(m.id))).map((r) => r.id)),
               messages: s.broadcastMsgs,
+            })
+          );
+        }
+      }
+      if (matchGames.length > 0) {
+        // when each match last had a score saved, so an old match never announces itself
+        const latest = new Map();
+        for (const sc of s.scores) {
+          const k = `${sc.round_id}|${sc.player_id}`;
+          const t = new Date(sc.created_at).getTime();
+          if (t > (latest.get(k) || 0)) latest.set(k, t);
+        }
+        const roundLabels = new Map(s.rounds.map((r) => [r.id, r.label]));
+        const expectedRounds = s.multiRound ? new Set(s.foursomes.map((f) => f.round_id).filter(Boolean)) : new Set();
+        for (const game of matchGames) {
+          const entries = s.matchEntriesByGame.get(game.id) || [];
+          const lastScoreMs = new Map(
+            entries.map((e) => [e.match.id, Math.max(0, ...[...e.sideA, ...e.sideB].map((p) => latest.get(`${e.roundId}|${p.id}`) || 0))])
+          );
+          events.push(
+            ...computeMatchEvents({
+              now,
+              game,
+              label: multiGame ? game.name : "",
+              entries,
+              roundLabels,
+              expectedRounds,
+              lastScoreMs,
+              messages: s.broadcastMsgs,
+              holeEvents: !runIndividual && teamGames.length === 0, // aces and eagles, named for the player, when nothing else announces them
+              roundId,
+              pars: PARS,
+              roundScores: s.scoresByRoundThenPlayer.get(roundId) || new Map(),
+              scoreTimes,
             })
           );
         }

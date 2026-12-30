@@ -20,6 +20,13 @@ const BROADCAST_KIND = {
   recap: { label: "Recap", emoji: "⛳", accent: "#4E5C54" },
   top5: { label: "Top 5", emoji: "🏅", accent: "#B08A2E" },
   roundup: { label: "Roundup", emoji: "📣", accent: "#4E5C54" },
+  // Match Play / Ryder Cup
+  match_result: { label: "Match result", emoji: "⛳", accent: "#2F7D5B" },
+  match_dormie: { label: "Dormie", emoji: "🎯", accent: "#B08A2E" },
+  match_last: { label: "All square", emoji: "⚖️", accent: "#6B7F73" },
+  match_comeback: { label: "Fightback", emoji: "💪", accent: "#E0732B" },
+  match_day: { label: "Day recap", emoji: "📋", accent: "#4E5C54", big: true },
+  match_cup_final: { label: "Cup final", emoji: "🏆", accent: "#B08A2E", big: true },
   // Drinking Mode
   drink_logged: { label: "Drink logged", emoji: "🍺", accent: "#B8862B" },
   drink_first: { label: "First drink", emoji: "🍺", accent: "#B8862B" },
