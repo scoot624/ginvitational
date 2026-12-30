@@ -5,11 +5,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QrSvg } from "./QrSvg";
 import { QuickSetupNotice } from "./QuickSetupNotice";
-import { deleteQuickMatch, loadQuickMatch, saveQuickHole } from "./quickApi";
+import { addQuickPress, deleteQuickMatch, loadQuickMatch, removeQuickPress, saveQuickHole } from "./quickApi";
 import { StrokeDots } from "../../components/StrokeMarks";
 import { PARS, STROKE_INDEX } from "../../lib/course";
 import { hcpLabel } from "../../lib/golf";
-import { BETS, betHoles, computeNassau, nassauSummary, playOrder } from "../../lib/nassau";
+import { computeNassau, moneySummary, nassauSummary, playOrder } from "../../lib/nassau";
 import { quickMatchLink } from "../../lib/quickLinks";
 import { forgetMatch, rememberMatch } from "../../lib/quickStore";
 import { SIDE_COLOR } from "../match/sideColor";
@@ -18,7 +18,7 @@ import { FONT_DISPLAY, THEME, styles } from "../../theme";
 const POLL_MS = 6000;
 const EXPIRES_MS = 3 * 24 * 60 * 60 * 1000;
 
-const compute = (m) => computeNassau({ config: m.config, players: m.players }, { scores: m.scores || {}, STROKE_INDEX });
+const compute = (m) => computeNassau({ config: m.config, players: m.players, presses: m.presses || [] }, { scores: m.scores || {}, STROKE_INDEX, PARS });
 
 /** The hole to start on when a match opens: the first one still to score, or the last one played when all 18 are in. */
 function firstHole(m) {
@@ -29,7 +29,7 @@ function firstHole(m) {
 
 const sideColor = (side) => SIDE_COLOR[side];
 
-function Board({ result, match }) {
+function Board({ result, match, onPress, onCancelPress, pressMsg }) {
   const strokesTotal = (idx) => result.strokes.reduce((n, s) => n + (s[idx] || 0), 0);
   const gets = match.players
     .map((p, idx) => ({ name: p.name, n: strokesTotal(idx), side: p.side }))
@@ -42,22 +42,47 @@ function Board({ result, match }) {
         <span style={{ color: sideColor("b") }}>{result.nameB}</span>
       </div>
       <div style={{ marginTop: 6, fontSize: 24, fontWeight: 700, fontFamily: FONT_DISPLAY }}>{nassauSummary(result)}</div>
+      {result.money && (
+        <div data-testid="money" style={{ marginTop: 4, fontSize: 17, fontWeight: 800, color: result.money.now > 0 ? sideColor("a") : result.money.now < 0 ? sideColor("b") : THEME.text }}>
+          {moneySummary(result)}
+        </div>
+      )}
+      {result.pressCount > 0 && (
+        <div style={{ fontSize: 12, color: THEME.textMuted }}>
+          Includes {result.pressCount} press{result.pressCount === 1 ? "" : "es"}
+        </div>
+      )}
 
       <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
-        {BETS.map(({ key, label }) => {
-          const bet = result.bets.find((b) => b.key === key);
-          const order = betHoles(key, match.config.startHole);
+        {result.bets.map((bet) => {
           const color = bet.leader ? sideColor(bet.leader) : THEME.text;
+          const presserName = bet.by === "a" ? result.nameA : result.nameB;
           return (
-            <div key={key} style={{ paddingTop: 10, borderTop: `1px solid ${THEME.border}` }}>
+            <div
+              key={bet.id}
+              data-testid={`row-${bet.id}`}
+              style={{
+                paddingTop: 10,
+                borderTop: `1px solid ${THEME.border}`,
+                marginLeft: bet.depth * 14,
+                paddingLeft: bet.isPress ? 10 : 0,
+                borderLeft: bet.isPress ? `3px solid ${sideColor(bet.by)}` : undefined,
+              }}
+            >
               <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-                <div style={{ fontWeight: 800 }}>{label}</div>
-                <div style={{ fontWeight: 700, color, textAlign: "right" }} data-testid={`bet-${key}`}>
+                <div style={{ fontWeight: 800, fontSize: bet.isPress ? 14 : undefined }}>
+                  {bet.label}
+                  {bet.value > 0 && <span style={{ fontWeight: 600, color: THEME.textMuted }}> · ${bet.value}</span>}
+                </div>
+                <div style={{ fontWeight: 700, color, textAlign: "right" }} data-testid={`bet-${bet.id}`}>
                   {bet.text}
                 </div>
               </div>
+              {bet.isPress && (
+                <div style={{ fontSize: 12, color: THEME.textMuted }}>{bet.auto ? `Auto-press: ${presserName} went 2 down` : `Pressed by ${presserName}`}</div>
+              )}
               <div style={{ display: "flex", gap: 3, marginTop: 8 }} aria-hidden="true">
-                {order.map((h, i) => {
+                {bet.order.map((h, i) => {
                   const seen = bet.holes[i];
                   return (
                     <div
@@ -74,10 +99,53 @@ function Board({ result, match }) {
                   );
                 })}
               </div>
+              {(bet.canPress || bet.removable) && (
+                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                  {bet.canPress && (
+                    <button
+                      type="button"
+                      style={{ ...styles.smallBtn, minHeight: 44 }}
+                      aria-label={`${bet.canPress.by === "a" ? result.nameA : result.nameB} press ${bet.label} from hole ${bet.canPress.from}`}
+                      onClick={() => onPress(bet)}
+                    >
+                      {bet.canPress.by === "a" ? result.nameA : result.nameB}: Press from hole {bet.canPress.from}
+                    </button>
+                  )}
+                  {bet.removable && (
+                    <button type="button" style={{ ...styles.smallBtn, minHeight: 44, color: THEME.textMuted }} onClick={() => onCancelPress(bet)}>
+                      Cancel this press
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           );
         })}
+        {result.birdies && (
+          <div data-testid="row-birdies" style={{ paddingTop: 10, borderTop: `1px solid ${THEME.border}` }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
+              <div style={{ fontWeight: 800 }}>
+                Birdies (gross)
+                {result.birdies.value > 0 && <span style={{ fontWeight: 600, color: THEME.textMuted }}> · ${result.birdies.value}</span>}
+              </div>
+              <div style={{ fontWeight: 700, color: result.birdies.leader ? sideColor(result.birdies.leader) : THEME.text, textAlign: "right" }} data-testid="bet-birdies">
+                {result.birdies.text}
+              </div>
+            </div>
+            {result.birdies.made.map((m) => (
+              <div key={m.index} style={{ fontSize: 12, color: THEME.textMuted, marginTop: 4 }}>
+                <b style={{ color: sideColor(m.side) }}>{m.name}</b>: hole{m.holes.length === 1 ? "" : "s"} {m.holes.join(", ")}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
+
+      {pressMsg && (
+        <div role="alert" style={{ marginTop: 10, padding: 10, borderRadius: 12, background: "rgba(153,75,62,0.12)", border: "1px solid rgba(153,75,62,0.4)", fontSize: 13 }}>
+          {pressMsg}
+        </div>
+      )}
 
       {gets.length > 0 && (
         <div style={{ ...styles.helpText, marginTop: 12 }}>
@@ -356,6 +424,8 @@ export function QuickMatchGame({ id, onHome }) {
   const [loadError, setLoadError] = useState("");
   const [hole, setHole] = useState(null);
   const [polling, setPolling] = useState(true);
+  const [pressSetup, setPressSetup] = useState(false); // pressing by hand needs migration 0017
+  const [pressMsg, setPressMsg] = useState("");
   const seq = useRef(0); // a poll that started before a save finished must not overwrite the saved scores
 
   useEffect(() => {
@@ -400,6 +470,30 @@ export function QuickMatchGame({ id, onHome }) {
 
   const result = useMemo(() => (match ? compute(match) : null), [match]);
 
+  // Pressing: a press is saved with the match and starts a new bet. Both ask first, and both take effect on every phone.
+  const changePresses = async (action) => {
+    setPressMsg("");
+    seq.current++; // a poll already on its way must not overwrite this
+    try {
+      const presses = await action();
+      seq.current++;
+      setMatch((m) => ({ ...m, presses }));
+    } catch (e) {
+      if (e.notSetUp) setPressSetup(true);
+      else setPressMsg(`Couldn't do that: ${e.message}`);
+    }
+  };
+  const pressBet = (bet) => {
+    const who = bet.canPress.by === "a" ? result.nameA : result.nameB;
+    const last = bet.order[bet.order.length - 1];
+    if (!window.confirm(`${who} presses the ${bet.label} from hole ${bet.canPress.from}?\n\nA new bet${bet.value > 0 ? ` for $${bet.value}` : ""} starts on hole ${bet.canPress.from} and runs to hole ${last}.`)) return;
+    changePresses(() => addQuickPress(id, bet.canPress));
+  };
+  const cancelPress = (bet) => {
+    if (!window.confirm(`Cancel ${bet.label}? Nothing has been played in it.`)) return;
+    changePresses(() => removeQuickPress(id, bet.id));
+  };
+
   if (state === "notSetUp") return <QuickSetupNotice />;
   if (state === "gone") {
     return (
@@ -434,7 +528,8 @@ export function QuickMatchGame({ id, onHome }) {
           Can't reach the database right now ({loadError}). What you see may be out of date; trying again…
         </div>
       )}
-      <Board result={result} match={match} />
+      {pressSetup && <QuickSetupNotice which="presses" />}
+      <Board result={result} match={match} onPress={pressBet} onCancelPress={cancelPress} pressMsg={pressMsg} />
       <ScoreEntry
         key={id}
         match={match}
