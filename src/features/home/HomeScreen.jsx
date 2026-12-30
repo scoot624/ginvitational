@@ -77,6 +77,19 @@ export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab }) 
               </button>
             </div>
 
+            <div style={{ ...styles.homeRule, marginTop: 16 }} />
+            <div style={{ marginTop: 14 }}>
+              <button
+                style={{ ...styles.bigBtn, width: "100%" }}
+                onClick={() => window.location.assign("/?quick=1")}
+              >
+                Quick Match
+              </button>
+              <div style={{ marginTop: 6, textAlign: "center", fontSize: 12, color: THEME.textMuted }}>
+                An everyday match with friends, not part of the tournament
+              </div>
+            </div>
+
             <div style={{ marginTop: 14, textAlign: "center", fontSize: 12, color: THEME.textMuted }}>
               Manufacturers Golf &amp; CC
             </div>
