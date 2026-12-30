@@ -14,6 +14,7 @@ import { EventDataContext } from "./hooks/eventDataContext";
 import { useEventData } from "./hooks/useEventData";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { DEFAULT_TAGLINE } from "./lib/branding";
+import { loadHomeView, saveHomeView } from "./lib/homeViews";
 import { SWING_WINDOW_MS, computeBroadcastEvents, planPosts, safeDedupeKey } from "./lib/broadcastEngine";
 import { ADMIN_PIN, ROUND_OVERALL } from "./lib/config";
 import { PARS, STROKE_INDEX, netScoreForHole } from "./lib/course";
@@ -76,6 +77,8 @@ export default function App() {
     loadGameTeamMembers,
     loadAppSettings,
     loadBroadcast,
+    playToday,
+    loadPlayToday,
     initialLoad,
     lastLoadAt,
     fieldOffset,
@@ -193,11 +196,25 @@ export default function App() {
       if (document.visibilityState !== "visible") return;
       loadPlayers();
       loadScores();
+      loadPlayToday(); // picks up the Admin "switch everyone" button
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Which side of the homepage this phone last tapped (null = never, so the default applies).
+  const [homeView, setHomeView] = useState(() => loadHomeView());
+  const chooseHomeView = (view) => {
+    setHomeView({ view, switchedAt: playToday.switchedAt });
+    saveHomeView(view, playToday.switchedAt);
+  };
+  // Anywhere in the tournament, "Home" should come back to the tournament side.
+  useEffect(() => {
+    if (tab === "home") return;
+    setHomeView({ view: "tournament", switchedAt: playToday.switchedAt });
+    saveHomeView("tournament", playToday.switchedAt);
+  }, [tab, playToday.switchedAt]);
 
   // Event name, editable from Admin — shown on Home, the top nav, print
   // scorecards, and the browser tab title.
@@ -1034,7 +1051,7 @@ export default function App() {
 
       <div className="noPrint" style={tab === "tv" ? { display: "none" } : styles.shell}>
         {/* HOME (no top nav) */}
-        {tab === "home" && <HomeScreen logoSrc={logoSrc} eventName={eventName} customLogo={customLogo} tagline={tagline} setTab={setTab} />}
+        {tab === "home" && <HomeScreen logoSrc={logoSrc} eventName={eventName} customLogo={customLogo} tagline={tagline} setTab={setTab} view={homeView} onView={chooseHomeView} />}
 
         {/* CODE GATE SCREEN (enter scores) */}
         {tab === "code" && <CodeScreen setTab={setTab} visibleStatus={visibleStatus} entryCode={entryCode} setEntryCode={setEntryCode} enterWithCode={() => enterWithCode()} codeMessage={codeMessage} opening={linkOpening} />}

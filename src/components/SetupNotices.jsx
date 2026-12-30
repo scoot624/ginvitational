@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { BRANDING_SQL } from "../lib/branding";
 import { THEME, styles } from "../theme";
+import playTodaySql from "../../supabase/migrations/0018_add_play_today.sql?raw";
 
 /**
  * Shown in the Tagline/Logo sections until the database has the two columns
@@ -313,3 +314,42 @@ create policy drinks_select on drinks for select to anon using (true);
 create policy drinks_insert on drinks for insert to anon with check (true);
 create policy drinks_update on drinks for update to anon using (true) with check (true);
 create policy drinks_delete on drinks for delete to anon using (true);`;
+
+/** Shown in the Play Today section until the database has the column it saves into (migration 0018). */
+export function PlayTodaySetupNotice() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ fontWeight: 800 }}>One-time setup needed</div>
+      <div style={styles.helpText}>
+        This needs a new setting in the database. In Supabase, open <b>SQL Editor</b>, paste the lines below and
+        click <b>Run</b>, then come back here and tap <b>Reload Data</b>.
+      </div>
+      <pre
+        style={{
+          whiteSpace: "pre-wrap",
+          marginTop: 8,
+          padding: 10,
+          borderRadius: 12,
+          border: `1px solid ${THEME.border}`,
+          background: "rgba(22,35,29,0.05)",
+          fontSize: 12,
+          color: THEME.text,
+        }}
+      >
+        {playTodaySql}
+      </pre>
+      <button
+        style={{ ...styles.smallBtn, marginTop: 8 }}
+        onClick={() => {
+          navigator.clipboard
+            ?.writeText(playTodaySql)
+            .then(() => setCopied(true))
+            .catch(() => {});
+        }}
+      >
+        {copied ? "Copied ✅" : "Copy SQL"}
+      </button>
+    </div>
+  );
+}

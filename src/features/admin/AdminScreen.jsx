@@ -5,6 +5,8 @@ import { DrinkingModeSection } from "./DrinkingModeSection";
 import { HandicapBasisSection } from "./HandicapBasisSection";
 import { ImportSection } from "./ImportSection";
 import { LogoSection } from "./LogoSection";
+import { PlayTodaySection } from "./PlayTodaySection";
+import { HomeDefaultSwitch } from "./HomeDefaultSwitch";
 import { MoreSettingsSection } from "./MoreSettingsSection";
 import { PlayersGroupsSection } from "./PlayersGroupsSection";
 import { RoundsSection } from "./RoundsSection";
@@ -202,6 +204,9 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
           />
         ) : (
         <div style={{ ...styles.adminGrid, gridTemplateColumns: isWide ? "1fr 1fr" : "1fr" }}>
+          {/* Which side of the homepage everyone lands on */}
+          <HomeDefaultSwitch adminOn={adminOn} />
+
           {/* Start a Tournament — two ways in, same result */}
           <StartTournamentSection openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} setPhoneSetupOn={setPhoneSetupOn} />
 
@@ -213,6 +218,9 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
 
           {/* Main logo */}
           <LogoSection adminOn={adminOn} customLogo={customLogo} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} logoSrc={logoSrc} />
+
+          {/* The everyday side of the homepage */}
+          <PlayTodaySection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
 
           {/* Handicap Basis */}
           <HandicapBasisSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
