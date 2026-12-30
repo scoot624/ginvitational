@@ -4,17 +4,18 @@
 import { useState } from "react";
 import quickMatchSql from "../../../supabase/migrations/0016_add_quick_match.sql?raw";
 import pressesSql from "../../../supabase/migrations/0017_add_quick_match_presses.sql?raw";
+import autoPressSql from "../../../supabase/migrations/0019_quick_match_press_on_auto.sql?raw";
 import { THEME, styles } from "../../theme";
 
-/** which: "match" (the first Quick Match setup, 0016) or "presses" (0017, needed to press by hand). */
+/** which: "match" (the first Quick Match setup, 0016), "presses" (0017, to press by hand) or "autoPress" (0019, to press by hand in Auto). */
 export function QuickSetupNotice({ which = "match" }) {
   const [copied, setCopied] = useState(false);
-  const sql = which === "presses" ? pressesSql : quickMatchSql;
+  const sql = which === "autoPress" ? autoPressSql : which === "presses" ? pressesSql : quickMatchSql;
   return (
     <div style={{ ...styles.card, border: `1px solid ${THEME.danger}` }}>
       <div style={styles.cardTitle}>One-time setup needed</div>
       <div style={styles.helpText}>
-        {which === "presses"
+        {which !== "match"
           ? "Pressing by hand needs one small addition to the database. "
           : "Quick Match needs one new table and four small functions in the database. "}
         In Supabase, open <b>SQL Editor</b>, paste the text below and click <b>Run</b>, then come back here and reload this page. It
