@@ -425,7 +425,7 @@ export function QuickMatchGame({ id, onHome }) {
   const [loadError, setLoadError] = useState("");
   const [hole, setHole] = useState(null);
   const [polling, setPolling] = useState(true);
-  const [pressSetup, setPressSetup] = useState(false); // pressing by hand needs migration 0017
+  const [pressSetup, setPressSetup] = useState(null); // which database change pressing by hand is waiting on
   const [pressMsg, setPressMsg] = useState("");
   const seq = useRef(0); // a poll that started before a save finished must not overwrite the saved scores
 
@@ -483,14 +483,17 @@ export function QuickMatchGame({ id, onHome }) {
       seq.current++;
       setMatch((m) => ({ ...m, presses }));
     } catch (e) {
-      if (e.notSetUp) setPressSetup(true);
+      // an Auto match needs the database to accept hand presses (migration 0019)
+      if (e.notSetUp) setPressSetup("presses");
+      else if (match?.config?.presses === "auto" && /not set up for manual presses/.test(e.message)) setPressSetup("autoPress");
       else setPressMsg(`Couldn't do that: ${e.message}`);
     }
   };
   const pressBet = (bet) => {
     const who = bet.canPress.by === "a" ? result.nameA : result.nameB;
     const last = bet.order[bet.order.length - 1];
-    if (!window.confirm(`${who} presses the ${bet.label} from hole ${bet.canPress.from}?\n\nA new bet${bet.value > 0 ? ` for $${bet.value}` : ""} starts on hole ${bet.canPress.from} and runs to hole ${last}.`)) return;
+    const runs = bet.canPress.from === last ? `is on hole ${last} only` : `starts on hole ${bet.canPress.from} and runs to hole ${last}`;
+    if (!window.confirm(`${who} presses the ${bet.label} from hole ${bet.canPress.from}?\n\nA new bet${bet.value > 0 ? ` for $${bet.value}` : ""} ${runs}.`)) return;
     changePresses(() => addQuickPress(id, bet.canPress));
   };
   const cancelPress = (bet) => {
@@ -532,7 +535,7 @@ export function QuickMatchGame({ id, onHome }) {
           Can't reach the database right now ({loadError}). What you see may be out of date; trying again…
         </div>
       )}
-      {pressSetup && <QuickSetupNotice which="presses" />}
+      {pressSetup && <QuickSetupNotice which={pressSetup} />}
       <Board result={result} match={match} onPress={pressBet} onCancelPress={cancelPress} pressMsg={pressMsg} />
       <ScoreEntry
         key={id}

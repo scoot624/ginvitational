@@ -280,6 +280,36 @@ test("manual presses: the side that's behind may press from the next hole", () =
   assert.equal(bet(run(withPresses(single(), "auto"), holesFrom("sh")), "front").canPress, null);
 });
 
+test("auto also offers a hand press, but only going into a bet's last hole", () => {
+  const m = withPresses(single(), "auto");
+  // 1 down with two holes left on the front: no button yet
+  assert.equal(bet(run(m, holesFrom("shhhhhh")), "front").canPress, null);
+  // 1 down going to the 9th: auto never fired, so the side behind can call it
+  const at9 = run(m, holesFrom("shhhhhhh"));
+  assert.deepEqual(bet(at9, "front").canPress, { id: "front@9", of: "front", from: 9, by: "b" });
+  assert.equal(bet(at9, "overall").canPress, null); // the overall's last hole is the 18th
+  // all square going to the 9th: nobody is behind
+  assert.equal(bet(run(m, holesFrom("hhhhhhhh")), "front").canPress, null);
+  // going to the 18th: the back nine and the overall
+  const at18 = run(m, holesFrom("hhhhhhhhhshhhhhhh"));
+  assert.equal(bet(at18, "back").canPress.from, 18);
+  assert.equal(bet(at18, "overall").canPress.from, 18);
+  // once saved it is a one-hole bet that can be cancelled until it's played
+  const saved = withPresses(single(), "auto", [{ id: "front@9", of: "front", from: 9, by: "b" }]);
+  const r = run(saved, holesFrom("shhhhhhh"));
+  assert.deepEqual(byId(r, "front@9").order, [9]);
+  assert.equal(byId(r, "front@9").auto, false);
+  assert.equal(byId(r, "front@9").removable, true);
+  assert.equal(bet(r, "front").canPress, null);
+  assert.equal(byId(run(saved, holesFrom("shhhhhhhd")), "front@9").text, "Dan R. wins 1 UP");
+});
+
+test("auto, starting on 10: the hand press follows each bet's last hole", () => {
+  const m = withPresses(single(0, 0, { startHole: 10 }), "auto");
+  const sc = (n) => ({ 0: Object.fromEntries(playOrder(10).slice(0, n).map((h, i) => [String(h), i === 0 ? 3 : 4])), 1: Object.fromEntries(playOrder(10).slice(0, n).map((h) => [String(h), 4])) });
+  assert.equal(bet(run(m, sc(8)), "back").canPress.from, 18); // the back nine is played first
+});
+
 test("manual presses are read from the saved list, play like any bet and are cancellable only while empty", () => {
   const press = { id: "front@4", of: "front", from: 4, by: "b" };
   const m = withPresses(single(), "manual", [press]);

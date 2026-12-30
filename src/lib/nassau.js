@@ -66,7 +66,7 @@ export function parseValue(raw) {
 /**
  * match: { config: { perSide, handicapMode, startHole, presses: "off" | "manual" | "auto", birdies: true | false,
  *         values: { front, back, overall, birdies } as typed (blank = no value) }, players: [{ name, handicap, side: "a" | "b" }],
- *          presses: [{ id, of, from, by }] (the ones tapped in by hand; auto-presses are worked out here) }
+ *          presses: [{ id, of, from, by }] (the ones tapped in by hand, in manual or auto; auto-presses are worked out here) }
  *   a player is addressed by its position in `players`
  * ctx:   { scores: { "0": { "1": 4, ... }, ... }  (player position -> hole -> gross), STROKE_INDEX, PARS (for the birdie bet) }
  *
@@ -76,7 +76,7 @@ export function parseValue(raw) {
  *   holes: [18 entries: null (not scored yet) or { hole, a, b, result: "a" | "b" | "h" } (the nets and who won it)],
  *   bets: the three bets, each followed by the presses made from it (a press is a bet from one hole to the end of its parent):
  *         [{ id, key, label, order, depth, isPress, from, by, auto, holes: [{ hole, result }], played, remaining, length, diff, leader,
- *            status, decided, text, winner, canPress: { id, of, from, by } | null (manual mode: the side behind may press from here),
+ *            status, decided, text, winner, canPress: { id, of, from, by } | null (the side behind may press from here; in auto only into a bet's last hole),
  *            removable (a manual press nothing has been played in) }],
  *         where a press's id is its parent's id + "@" + the hole it starts on ("front@5", "front@5@8"),
  *   birdies: null unless config.birdies, else { a, b, leader, status, text, made: [{ index, name, side, holes }] },
@@ -220,12 +220,15 @@ export function computeNassau(match, ctx) {
     for (const p of stored.filter((x) => x.of === def.id).sort((x, y) => def.order.indexOf(x.from) - def.order.indexOf(y.from))) mkKid(p.id, p.from, p.by, false);
     if (spawn) mkKid(`${def.id}@${spawn.from}`, spawn.from, spawn.by, true);
 
-    if (pressMode === "manual" && bet.leader && !bet.decided && bet.played < bet.length) {
+    // Manual: the side behind may press at any point. Auto: only going into the last hole of a bet (the 9th or 18th),
+    // where being 1 down would otherwise never press.
+    const mayPress = pressMode === "manual" || (pressMode === "auto" && bet.played === bet.length - 1);
+    if (mayPress && bet.leader && !bet.decided && bet.played < bet.length) {
       const from = def.order[bet.played];
       const id = `${def.id}@${from}`;
       if (!kids.some((k) => k.id === id) && !stored.some((p) => p.id === id)) bet.canPress = { id, of: def.id, from, by: bet.leader === "a" ? "b" : "a" };
     }
-    if (pressMode === "manual" && bet.isPress && !bet.auto && bet.played === 0 && kids.length === 0) bet.removable = true;
+    if (pressMode !== "off" && bet.isPress && !bet.auto && bet.played === 0 && kids.length === 0) bet.removable = true;
     kids.forEach(visit);
   };
   for (const { key, label } of BETS) visit({ id: key, key, rootKey: key, label, rootLabel: label, order: betHoles(key, startHole), depth: 0 });

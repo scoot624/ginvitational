@@ -203,7 +203,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
                 ? "Three bets only."
                 : presses === "manual"
                 ? "Behind? Tap Press to start a new bet."
-                : "New bet starts at 2 down. Once per bet."}
+                : "New bet starts at 2 down. Press button on 9 and 18."}
             </div>
           </div>
 
