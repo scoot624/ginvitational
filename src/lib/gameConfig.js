@@ -33,12 +33,12 @@ export const TEAM_SIZE_OPTIONS = [
 ];
 
 /**
- * Which formats are offered for each team size, so the Format list only shows what fits. Match Play is under 1 and 2
- * (singles, four-ball and foursomes are chosen per match later); a Multi-Format Round is built for 2 or 4.
+ * Which formats are offered for each team size, so the Format list only shows what fits. Match Play and Ryder Cup are under
+ * 1 and 2 (singles, four-ball and foursomes are chosen per match later); a Multi-Format Round is built for 2 or 4.
  */
 export const FORMATS_BY_TEAM_SIZE = {
-  1: ["individual_net", "individual_gross", "match_play"],
-  2: ["better_ball_2", "scramble_2", "alt_shot_2", "composite", "match_play"],
+  1: ["individual_net", "individual_gross", "match_play", "ryder_cup"],
+  2: ["better_ball_2", "scramble_2", "alt_shot_2", "composite", "match_play", "ryder_cup"],
   4: ["better_ball_4", "scramble_4", "composite"],
 };
 
