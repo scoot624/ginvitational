@@ -25,7 +25,7 @@ test("nothing scored: every bet not started, next hole is 1", () => {
   const r = run(single(), {});
   assert.deepEqual(r.bets.map((b) => b.status), ["not_started", "not_started", "not_started"]);
   assert.equal(r.nextHole, 1);
-  assert.equal(nassauSummary(r), "Not started");
+  assert.equal(nassauSummary(r), "Bets not started");
   assert.equal(r.nameA, "Scott J.");
   assert.equal(r.nameB, "Dan R.");
 });
@@ -45,7 +45,7 @@ test("live status after a few holes, on the front and the overall bet at once", 
   assert.equal(bet(r, "back").text, "Not started");
   assert.equal(r.nextHole, 4);
   assert.deepEqual(r.tally, { a: 2, b: 0, square: 0, final: false });
-  assert.equal(nassauSummary(r), "Scott J. 2 – 0 Dan R.");
+  assert.equal(nassauSummary(r), "Scott J. leads 2–0 in bets");
 });
 
 test("all square, and halved holes don't move the match", () => {
@@ -80,7 +80,7 @@ test("a full round: front to Scott, back to Dan, overall halved = the Nassau is 
   assert.deepEqual(r.bets.map((b) => b.text), ["Scott J. wins 2&1", "Dan R. wins 2&1", "Halved"]);
   assert.equal(r.tally.final, true);
   assert.deepEqual([r.tally.a, r.tally.b, r.tally.square], [1, 1, 1]);
-  assert.equal(nassauSummary(r), "Nassau tied 1–1");
+  assert.equal(nassauSummary(r), "Bets finish tied 1–1");
   assert.equal(r.nextHole, null);
 });
 
@@ -90,7 +90,7 @@ test("winning two of three wins the Nassau", () => {
   const dan = line("4" + "44444444" + "444444444");
   const r = run(single(), { 0: scott, 1: dan });
   assert.deepEqual(r.bets.map((b) => b.text), ["Scott J. wins 1 UP", "Halved", "Scott J. wins 1 UP"]);
-  assert.equal(nassauSummary(r), "Scott J. wins the Nassau 2–0");
+  assert.equal(nassauSummary(r), "Scott J. wins 2–0 in bets");
 });
 
 test("handicaps: strokes off the lowest, falling on the hardest holes by stroke index", () => {
@@ -345,7 +345,7 @@ test("presses count in the tally and the summary", () => {
   const r = run(m, holesFrom("ssd"));
   assert.equal(byId(r, "front@3").text, "Dan R. 1 UP thru 1");
   assert.deepEqual([r.tally.a, r.tally.b, r.tally.square], [2, 1, 0]); // front and overall to Scott, the press to Dan
-  assert.equal(nassauSummary(r), "Scott J. 2 – 1 Dan R.");
+  assert.equal(nassauSummary(r), "Scott J. leads 2–1 in bets");
   // a press closes out like any bet: Dan wins holes 3-6, so the press is won 4&3, the front bet is level, the overall is Dan's
   const closed = run(m, holesFrom("ssdddd"));
   assert.equal(byId(closed, "front@3").text, "Dan R. wins 4&3");
@@ -394,7 +394,7 @@ test("no birdie bet unless it was chosen", () => {
 test("birdie bet: counts gross birdies, names the holes, and counts in the tally", () => {
   const m = withBirdies(single());
   assert.equal(run(m, {}).birdies.text, "Not started");
-  assert.equal(nassauSummary(run(m, {})), "Not started");
+  assert.equal(nassauSummary(run(m, {})), "Bets not started");
   assert.equal(run(m, { 0: atPar(3), 1: atPar(3) }).birdies.text, "No birdies yet");
   const r = run(m, { 0: atPar(5, { 1: -1, 4: -1 }), 1: atPar(5, { 2: -1 }) });
   assert.equal(r.birdies.text, "Scott J. leads 2–1");
@@ -457,7 +457,7 @@ test("no values, no money line", () => {
 
 test("money follows who leads each bet, with different amounts per bet", () => {
   const m = worth(single(), { front: 5, back: 5, overall: 10 });
-  assert.equal(moneySummary(run(m, {})), "All even right now");
+  assert.equal(moneySummary(run(m, {})), "Money is even right now");
   const r = run(m, holesFrom("ss"));
   assert.equal(r.money.now, 15); // Scott leads front (5) and overall (10)
   assert.equal(r.money.settled, 0);
@@ -545,4 +545,11 @@ test("new matches use the new rules", () => {
   assert.equal(c.pressOverall, false);
   assert.equal(c.birdieEach, true);
   assert.deepEqual(c.values, { birdies: 2 });
+});
+
+test("the line at the top says when the bets are level", () => {
+  const level = (n, final = false) => nassauSummary({ tally: { a: n, b: n, final }, nameA: "A", nameB: "B", bets: [{ status: "live" }] });
+  assert.equal(level(0), "Bets all square");
+  assert.equal(level(2), "Bets tied 2–2");
+  assert.equal(nassauSummary({ tally: { a: 1, b: 3, final: false }, nameA: "A", nameB: "B", bets: [{ status: "live" }] }), "B leads 3–1 in bets");
 });

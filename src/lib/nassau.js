@@ -304,20 +304,20 @@ export function moneySummary(result) {
     if (money.now === 0) return "All even: nobody pays";
     return money.now > 0 ? `${nameB} owes ${nameA} ${amount}${each}` : `${nameA} owes ${nameB} ${amount}${each}`;
   }
-  if (money.now === 0) return "All even right now";
+  if (money.now === 0) return "Money is even right now";
   return `${money.now > 0 ? nameA : nameB} up ${amount}${each} right now`;
 }
 
-/** One line for the whole Nassau: "Scott J. 2 – 1 Dan R." with a "final" or "so far" label, or "Not started". */
+/** One line that says who is ahead on bets: "Scott J. leads 3–0 in bets". */
 export function nassauSummary(result) {
   const { tally, nameA, nameB, bets } = result;
-  if (bets.every((b) => b.status === "not_started") && (!result.birdies?.leader || result.birdies.each)) return "Not started";
-  if (tally.final) {
-    if (tally.a === tally.b) return `Nassau tied ${tally.a}–${tally.b}`;
-    const aWon = tally.a > tally.b;
-    return `${aWon ? nameA : nameB} wins the Nassau ${Math.max(tally.a, tally.b)}–${Math.min(tally.a, tally.b)}`;
+  if (bets.every((b) => b.status === "not_started") && (!result.birdies?.leader || result.birdies.each)) return "Bets not started";
+  if (tally.a === tally.b) {
+    if (tally.final) return `Bets finish tied ${tally.a}–${tally.b}`;
+    return tally.a === 0 ? "Bets all square" : `Bets tied ${tally.a}–${tally.b}`;
   }
-  return `${nameA} ${tally.a} – ${tally.b} ${nameB}`;
+  const name = tally.a > tally.b ? nameA : nameB;
+  return `${name} ${tally.final ? "wins" : "leads"} ${Math.max(tally.a, tally.b)}–${Math.min(tally.a, tally.b)} in bets`;
 }
 
 /**
