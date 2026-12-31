@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildNewMatch, moneySummary, parseValue, computeNassau, nassauSummary, parseHandicap, playOrder, betHoles } from "../src/lib/nassau.js";
+import { buildNewMatch, moneySummary, tallyNote, parseValue, computeNassau, nassauSummary, parseHandicap, playOrder, betHoles } from "../src/lib/nassau.js";
 import { PARS, STROKE_INDEX } from "../src/lib/course.js";
 
 const single = (hA = 0, hB = 0, config = {}) => ({
@@ -167,7 +167,7 @@ test("new match form: a good 1 v 1 and a good 2 v 2", () => {
   const one = buildNewMatch({ perSide: 1, rows: [{ name: "Scott Jones ", hcp: "8" }, { name: "Dan  Reed", hcp: "+2" }, { name: "ignored", hcp: "" }], handicapMode: "off_lowest", startHole: 1 });
   assert.equal(one.error, undefined);
   assert.deepEqual(one.players, [{ name: "Scott Jones", handicap: 8, side: "a" }, { name: "Dan Reed", handicap: -2, side: "b" }]);
-  assert.deepEqual(one.config, { format: "nassau", perSide: 1, handicapMode: "off_lowest", startHole: 1, presses: "off" });
+  assert.deepEqual(one.config, { format: "nassau", perSide: 1, handicapMode: "off_lowest", startHole: 1, presses: "off", pressOverall: false });
   assert.equal(one.title, "Scott J. v Dan R.");
   const two = buildNewMatch({ perSide: 2, rows: [0, 1, 2, 3].map((i) => ({ name: `P${i}`, hcp: String(i) })), handicapMode: "off_lowest", startHole: 10 });
   assert.deepEqual(two.players.map((p) => p.side), ["a", "a", "b", "b"]);
@@ -506,4 +506,48 @@ test("parseValue and the new-match form's bet values", () => {
   assert.deepEqual(form({ birdies: true, values: { birdies: "3" } }).config.values, { birdies: 3 });
   assert.equal("values" in form({ values: { front: "", back: "0" } }).config, false);
   assert.match(form({ values: { front: "lots" } }).error, /whole dollar amount/);
+});
+
+// ---------------------------------------------------------------- new-match rules: no Overall presses, every birdie pays
+
+test("pressOverall false: only the front and back can be pressed, by hand or automatically", () => {
+  const auto = single(0, 0, { presses: "auto", pressOverall: false });
+  const r = run(auto, holesFrom("ss"));
+  assert.deepEqual(r.bets.filter((b) => b.isPress).map((b) => b.rootKey), ["front"]);
+
+  const manual = run(single(0, 0, { presses: "manual", pressOverall: false }), holesFrom("s"));
+  assert.ok(manual.bets.find((b) => b.id === "front").canPress);
+  assert.equal(manual.bets.find((b) => b.id === "overall").canPress, null);
+
+  // a match started before this rule keeps its Overall presses
+  const old = run(single(0, 0, { presses: "auto" }), holesFrom("ss"));
+  assert.deepEqual(old.bets.filter((b) => b.isPress).map((b) => b.rootKey), ["front", "overall"]);
+});
+
+test("birdieEach: every birdie pays its value, the sides net out, and it stays out of the bet count", () => {
+  const m = worth(withBirdies(single(0, 0, { birdieEach: true })), { birdies: 2 });
+  const r = run(m, { 0: atPar(5, { 1: -1, 2: -1, 3: -1 }), 1: atPar(5, { 4: -1 }) });
+  assert.deepEqual([r.birdies.a, r.birdies.b], [3, 1]);
+  assert.equal(r.birdies.text, "Scott J. 3 – 1 Dan R.");
+  assert.equal(r.money.now, 4);
+  assert.deepEqual([r.tally.a + r.tally.b + r.tally.square], [2]); // front and overall only
+
+  // every match bet is over with two holes to play, but birdies can still be made, so the money isn't final
+  const early = run(worth(withBirdies(single(0, 0, { birdieEach: true, startHole: 1 })), { birdies: 2 }), { 0: atPar(16, Object.fromEntries(Array.from({ length: 16 }, (_, i) => [i + 1, -1]))), 1: atPar(16) });
+  assert.equal(early.tally.final, true);
+  assert.equal(early.money.final, false);
+  assert.equal(early.money.now, 32);
+});
+
+test("new matches use the new rules", () => {
+  const rows = [{ name: "Scott", hcp: "5" }, { name: "Dan", hcp: "9" }];
+  const c = buildNewMatch({ perSide: 1, rows, handicapMode: "off_lowest", presses: "auto", birdies: true, values: { birdies: "2" } }).config;
+  assert.equal(c.pressOverall, false);
+  assert.equal(c.birdieEach, true);
+  assert.deepEqual(c.values, { birdies: 2 });
+});
+
+test("tallyNote says what the numbers at the top count", () => {
+  assert.equal(tallyNote(run(single(), {})), "");
+  assert.equal(tallyNote(run(single(0, 0, { presses: "auto", pressOverall: false }), holesFrom("sss"))), "Number of bets each side is winning, including 1 press");
 });

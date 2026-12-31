@@ -1,3 +1,4 @@
+import { AppUseSection } from "./AppUseSection";
 import { DangerZoneSection } from "./DangerZoneSection";
 import { EventNameSection } from "./EventNameSection";
 import { GamesSection } from "./GamesSection";
@@ -242,6 +243,9 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
 
           {/* Any setting in the settings list without a screen of its own (nothing shows while there are none) */}
           <MoreSettingsSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
+
+          {/* How many phones use the app */}
+          <AppUseSection openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
 
           {/* Danger Zone — every irreversible action lives here, away from routine buttons */}
           <DangerZoneSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />

@@ -65,6 +65,8 @@ export function parseValue(raw) {
 
 /**
  * match: { config: { perSide, handicapMode, startHole, presses: "off" | "manual" | "auto", birdies: true | false,
+ *         pressOverall: false (the Overall bet can't be pressed), birdieEach: true (every birdie pays, instead of one bet for the most);
+ *         both are set on new matches and missing on ones started before that, which keep the rules they began with,
  *         values: { front, back, overall, birdies } as typed (blank = no value) }, players: [{ name, handicap, side: "a" | "b" }],
  *          presses: [{ id, of, from, by }] (the ones tapped in by hand, in manual or auto; auto-presses are worked out here) }
  *   a player is addressed by its position in `players`
@@ -199,6 +201,7 @@ export function computeNassau(match, ctx) {
   const bets = [];
   const visit = (def) => {
     const { bet, spawn } = evalBet(def);
+    const pressable = def.rootKey !== "overall" || cfg.pressOverall !== false;
     bets.push(bet);
     const kids = [];
     const mkKid = (id, from, by, auto) => {
@@ -217,12 +220,12 @@ export function computeNassau(match, ctx) {
         auto,
       });
     };
-    for (const p of stored.filter((x) => x.of === def.id).sort((x, y) => def.order.indexOf(x.from) - def.order.indexOf(y.from))) mkKid(p.id, p.from, p.by, false);
-    if (spawn) mkKid(`${def.id}@${spawn.from}`, spawn.from, spawn.by, true);
+    for (const p of stored.filter((x) => pressable && x.of === def.id).sort((x, y) => def.order.indexOf(x.from) - def.order.indexOf(y.from))) mkKid(p.id, p.from, p.by, false);
+    if (spawn && pressable) mkKid(`${def.id}@${spawn.from}`, spawn.from, spawn.by, true);
 
     // Manual: the side behind may press at any point. Auto: only going into the last hole of a bet (the 9th or 18th),
     // where being 1 down would otherwise never press.
-    const mayPress = pressMode === "manual" || (pressMode === "auto" && bet.played === bet.length - 1);
+    const mayPress = pressable && (pressMode === "manual" || (pressMode === "auto" && bet.played === bet.length - 1));
     if (mayPress && bet.leader && !bet.decided && bet.played < bet.length) {
       const from = def.order[bet.played];
       const id = `${def.id}@${from}`;
@@ -236,7 +239,8 @@ export function computeNassau(match, ctx) {
   const nextHole = playOrder(startHole).find((h) => !holes[h - 1]) ?? null;
   const birdies = cfg.birdies ? countBirdies() : null;
 
-  const scored = birdies ? [...bets, birdies] : bets; // the birdie bet counts in the tally like any other
+  const all = birdies ? [...bets, birdies] : bets;
+  const scored = birdies && !birdies.each ? all : bets; // a single birdie bet counts in the tally like any other; paid per birdie it is only money
   const tally = { a: 0, b: 0, square: 0, final: scored.every((b) => b.status === "final") };
   for (const b of scored) {
     if (b.status === "not_started") continue;
@@ -252,9 +256,10 @@ export function computeNassau(match, ctx) {
   for (const b of bets) b.value = worth(b.rootKey);
   if (birdies) birdies.value = worth("birdies");
   let money = null;
-  if (scored.some((b) => b.value > 0)) {
-    const sum = (list) => list.reduce((n, b) => n + (b.leader === "a" ? b.value : b.leader === "b" ? -b.value : 0), 0);
-    money = { now: sum(scored), settled: sum(scored.filter((b) => b.status === "final")), final: tally.final };
+  if (all.some((b) => b.value > 0)) {
+    const pays = (b) => (b.each ? (b.a - b.b) * b.value : b.leader === "a" ? b.value : b.leader === "b" ? -b.value : 0);
+    const sum = (list) => list.reduce((n, b) => n + pays(b), 0);
+    money = { now: sum(all), settled: sum(all.filter((b) => b.status === "final")), final: all.every((b) => b.status === "final") };
   }
 
   const pressCount = bets.filter((b) => b.isPress && b.status !== "not_started").length;
@@ -263,6 +268,7 @@ export function computeNassau(match, ctx) {
 
   // The birdie bet: which side makes more GROSS birdies (or better) over the round. Handicap strokes don't come into it, an
   // eagle counts as one, and in four-ball every player's birdie counts. It is settled when all 18 holes are in.
+  // With birdieEach every birdie pays its value, so the two sides net out (3 birdies to 1 at $2 is $4).
   function countBirdies() {
     const made = players.map((p) => {
       const mine = scores[String(p.index)] || {};
@@ -276,12 +282,15 @@ export function computeNassau(match, ctx) {
     const started = players.some((p) => Object.keys(scores[String(p.index)] || {}).length > 0);
     const status = !started ? "not_started" : nextHole == null ? "final" : "in_progress";
     const score = `${Math.max(a, b)}–${Math.min(a, b)}`;
+    const each = cfg.birdieEach === true;
     let text;
     if (status === "not_started") text = "Not started";
+    else if (each && (a || b)) text = `${nameA} ${a} – ${b} ${nameB}`;
+    else if (each) text = status === "final" ? "No birdies" : "No birdies yet";
     else if (leader) text = `${leader === "a" ? nameA : nameB} ${status === "final" ? "wins" : "leads"} ${score}`;
     else if (status === "final") text = a === 0 ? "Halved, no birdies" : `Halved ${score}`;
     else text = a === 0 ? "No birdies yet" : `Tied ${score}`;
-    return { a, b, leader, status, text, made: made.filter((m) => m.holes.length > 0) };
+    return { a, b, each, leader, status, text, made: made.filter((m) => m.holes.length > 0) };
   }
 }
 
@@ -299,10 +308,19 @@ export function moneySummary(result) {
   return `${money.now > 0 ? nameA : nameB} up ${amount}${each} right now`;
 }
 
+/** What the "5 – 0" in nassauSummary is counting, or "" before anything has been played. */
+export function tallyNote(result) {
+  const { tally, pressCount } = result;
+  if (tally.a + tally.b + tally.square === 0) return "";
+  const presses = pressCount > 0 ? `, including ${pressCount} press${pressCount === 1 ? "" : "es"}` : "";
+  const square = tally.square > 0 ? `. ${tally.square} ${tally.final ? "halved" : "all square"}` : "";
+  return `Number of bets each side ${tally.final ? "won" : "is winning"}${presses}${square}`;
+}
+
 /** One line for the whole Nassau: "Scott J. 2 – 1 Dan R." with a "final" or "so far" label, or "Not started". */
 export function nassauSummary(result) {
   const { tally, nameA, nameB, bets } = result;
-  if (bets.every((b) => b.status === "not_started") && !result.birdies?.leader) return "Not started";
+  if (bets.every((b) => b.status === "not_started") && (!result.birdies?.leader || result.birdies.each)) return "Not started";
   if (tally.final) {
     if (tally.a === tally.b) return `Nassau tied ${tally.a}–${tally.b}`;
     const aWon = tally.a > tally.b;
@@ -346,7 +364,7 @@ export function buildNewMatch({ perSide, rows, handicapMode, startHole, presses,
   }
   const names = (side) => players.filter((p) => p.side === side).map((p) => shortName(p.name)).join(" / ");
   return {
-    config: { format: "nassau", perSide: per, handicapMode: mode, startHole: clampInt(startHole, 1) === 10 ? 10 : 1, presses: presses === "manual" || presses === "auto" ? presses : "off", ...(birdies === true ? { birdies: true } : {}), ...(Object.keys(worth).length ? { values: worth } : {}) },
+    config: { format: "nassau", perSide: per, handicapMode: mode, startHole: clampInt(startHole, 1) === 10 ? 10 : 1, presses: presses === "manual" || presses === "auto" ? presses : "off", pressOverall: false, ...(birdies === true ? { birdies: true, birdieEach: true } : {}), ...(Object.keys(worth).length ? { values: worth } : {}) },
     players,
     title: `${names("a")} v ${names("b")}`,
   };

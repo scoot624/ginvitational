@@ -6,6 +6,7 @@ import { QuickSetupNotice } from "./QuickSetupNotice";
 import { createQuickMatch } from "./quickApi";
 import { QUICK_HANDICAP_MODES, QUICK_PRESS_MODES, buildNewMatch } from "../../lib/nassau";
 import { forgetMatch, forgetPlayer, loadRecentMatches, loadSavedPlayers, rememberMatch, rememberPlayers } from "../../lib/quickStore";
+import { QUICK_MATCH_18TH } from "../../lib/course";
 import { hcpLabel } from "../../lib/golf";
 import { SIDE_COLOR } from "../match/sideColor";
 import { THEME, styles } from "../../theme";
@@ -50,7 +51,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
   const [startHole, setStartHole] = useState(1);
   const [presses, setPresses] = useState("off");
   const [birdies, setBirdies] = useState(false);
-  const [values, setValues] = useState({ front: "", back: "", overall: "", birdies: "" });
+  const [values, setValues] = useState({ front: "", back: "", overall: "", birdies: "2" });
   const [error, setError] = useState("");
   const [notSetUp, setNotSetUp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -148,7 +149,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
         <div style={styles.cardTitle}>New match</div>
         <div style={styles.helpText}>
           A <b>Nassau</b> is three bets in one round: the front nine, the back nine and the whole 18. Anyone with the match link can
-          watch and enter scores. Played from the Blue tees.
+          watch and enter scores. Played from the Blue tees, with the <b>{QUICK_MATCH_18TH}</b> 18th.
         </div>
 
         <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
@@ -202,8 +203,8 @@ export function NewQuickMatch({ onStarted, onOpen }) {
               {presses === "off"
                 ? "Three bets only."
                 : presses === "manual"
-                ? "Behind? Tap Press to start a new bet."
-                : "New bet starts at 2 down. Press button on 9 and 18."}
+                ? "Behind on the front or back? Tap Press to start a new bet."
+                : "New bet starts at 2 down on the front or back. Press button on 9 and 18."}
             </div>
           </div>
 
@@ -211,14 +212,14 @@ export function NewQuickMatch({ onStarted, onOpen }) {
             <div style={{ fontSize: 12, color: THEME.textMuted }}>Birdie bet</div>
             <Choice options={[[false, "Off"], [true, "On"]]} value={birdies} onChange={setBirdies} />
             <div style={{ fontSize: 12, color: THEME.textMuted }}>
-              {birdies ? `Most birdies wins. No strokes.${perSide === 2 ? " Both partners count." : ""}` : "No birdie bet."}
+              {birdies ? `Every birdie pays the amount below. No strokes.${perSide === 2 ? " Both partners count." : ""}` : "No birdie bet."}
             </div>
           </div>
 
           <div style={{ display: "grid", gap: 6 }}>
             <div style={{ fontSize: 12, color: THEME.textMuted }}>Bet values (optional)</div>
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${birdies ? 4 : 3}, minmax(0, 1fr))`, gap: 8 }}>
-              {[["front", "Front 9"], ["back", "Back 9"], ["overall", "Overall"], ...(birdies ? [["birdies", "Birdies"]] : [])].map(([key, label]) => (
+              {[["front", "Front 9"], ["back", "Back 9"], ["overall", "Overall"], ...(birdies ? [["birdies", "Per birdie"]] : [])].map(([key, label]) => (
                 <label key={key} style={styles.label}>
                   {label} $
                   <input

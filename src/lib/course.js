@@ -16,6 +16,9 @@ export const STROKE_INDEX = [
   9, 3, 17, 13, 5, 15, 1, 11, 7,
 ];
 
+/** Hole 18 has an Upper and a Lower. Quick Match is always played to the Lower. */
+export const QUICK_MATCH_18TH = "Lower";
+
 /**
  * Real handicap allocation by stroke index.
  * A positive handicap RECEIVES strokes, starting at the #1 handicap hole

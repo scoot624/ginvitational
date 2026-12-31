@@ -1,5 +1,6 @@
 import { DrinkControls } from "../drinks/DrinkControls";
 import { StrokeDots } from "../../components/StrokeMarks";
+import { useSwipe } from "../../hooks/useSwipe";
 import { useEventDataContext } from "../../hooks/eventDataContext";
 import { PARS, STROKE_INDEX } from "../../lib/course";
 import { clampInt, hcpLabel } from "../../lib/golf";
@@ -20,9 +21,22 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
     matches,
     matchPlayers,
     fieldOffset,
+    scores,
   } = useEventDataContext();
   // everything the stroke marker needs to follow the same handicap rules the Leaderboard uses
   const strokeEnv = { games, gameTeams, gameTeamMembers, playersById, matches, matchPlayers, fieldOffset, STROKE_INDEX, roundId: activeFoursome?.round_id };
+
+  // Swiping does what the two buttons do (it saves the hole first), except at the ends of the round: finishing takes a tap.
+  const firstHole = clampInt(activeFoursome?.starting_hole, 1);
+  const lastHole = firstHole === 1 ? 18 : firstHole - 1;
+  const swipe = useSwipe((dir) => {
+    if (roundComplete || hole === (dir === "next" ? lastHole : firstHole)) return;
+    if (dir === "next") saveHoleThenNavigate(hole === 18 ? 1 : hole + 1);
+    else saveHoleThenNavigate(hole === 1 ? 18 : hole - 1);
+  });
+  const holeIsIn = (h) =>
+    activePlayers.length > 0 &&
+    activePlayers.every((p) => scores.some((s) => s.player_id === p.id && clampInt(s.hole, 0) === h && s.round_id === activeFoursome?.round_id));
 
   return (
           <div style={styles.card}>
@@ -48,11 +62,11 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
                   setTab("code");
                 }}
               >
-                Change Code
+                Switch Group
               </button>
             </div>
 
-            <div style={{ marginTop: 14, display: "grid", gap: 10 }}>
+            <div {...swipe} data-testid="swipe-area" style={{ marginTop: 14, display: "grid", gap: 10, touchAction: "pan-y pinch-zoom" }}>
               {(() => {
                 // Shotgun start: a group can start on any hole, plays 18 in
                 // order from there, and wraps around (e.g. start on 10 ->
@@ -85,6 +99,25 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
 
                 return (
                   <>
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(9, 1fr)", gap: 4 }}>
+                      {PARS.map((_, i) => {
+                        const h = i + 1;
+                        const on = h === hole;
+                        return (
+                          <button
+                            key={h}
+                            type="button"
+                            aria-label={`Hole ${h}${holeIsIn(h) ? ", scores in" : ""}`}
+                            aria-pressed={on}
+                            onClick={() => (on ? null : saveHoleThenNavigate(h))}
+                            style={{ ...styles.smallBtn, padding: 0, minHeight: 40, letterSpacing: 0, background: on ? THEME.btnStrong : holeIsIn(h) ? THEME.btn : "transparent", border: `1px solid ${on ? THEME.accent : THEME.border}` }}
+                          >
+                            {h}
+                          </button>
+                        );
+                      })}
+                    </div>
+
                     <div style={{ fontSize: 18, fontWeight: 950 }}>
                       Hole {hole}{" "}
                       <span style={{ opacity: 0.75, fontWeight: 700 }}>(Par {PARS[hole - 1]})</span>
@@ -166,8 +199,8 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
                     </div>
 
                     <div style={styles.helpText}>
-                      Type scores for your foursome, then hit <b>Save & Next</b>. You can go back with{" "}
-                      <b>Last Hole</b>. Leaving a box blank means “no score yet”.
+                      Type scores for your foursome, then hit <b>Save & Next</b> or swipe left. Swipe right to go back,
+                      or tap any hole number. Moving to another hole saves this one. Leaving a box blank means “no score yet”.
                     </div>
                   </>
                 );
