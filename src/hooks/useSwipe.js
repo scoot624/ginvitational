@@ -12,7 +12,9 @@ export function useSwipe(onSwipe) {
     onTouchEnd: (e) => {
       const dir = swipeDirection(from.current, point(e.changedTouches[0]), window.innerWidth);
       from.current = null;
-      if (dir) onSwipe(dir);
+      if (!dir) return;
+      if (e.cancelable) e.preventDefault(); // a swipe that starts on a button must not also press it
+      onSwipe(dir);
     },
     onTouchCancel: () => {
       from.current = null;

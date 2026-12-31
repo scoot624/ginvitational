@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { afterScore, holeOrder, makeUndo, openingEntry, parseOtherScore, scoreButtons, scoreMark, scoredText, stepHole } from "../src/lib/scoreEntry.js";
+import { afterScore, holeOrder, makeUndo, openingEntry, otherScores, scoreButtons, scoreMark, scoredText, shortInitials, stepHole } from "../src/lib/scoreEntry.js";
 import { PARS } from "../src/lib/course.js";
 
 const solo = (id) => ({ key: id, players: [{ id, name: id.toUpperCase() }] });
@@ -36,11 +36,16 @@ test("marks cover scores beyond the buttons", () => {
   assert.equal(scoreMark(12, 4), "double-square");
 });
 
-test("Other takes a whole number up to the limit", () => {
-  assert.equal(parseOtherScore("9", 20), 9);
-  assert.equal(parseOtherScore(" 20 ", 20), 20);
-  for (const bad of ["", "0", "21", "4.5", "-3", "abc", null, undefined, "100"]) assert.equal(parseOtherScore(bad, 20), null);
-  assert.equal(parseOtherScore("30", 30), 30);
+test("Other offers every score without its own button, up to the limit", () => {
+  assert.deepEqual(otherScores(4, 12), [1, 9, 10, 11, 12]);
+  assert.deepEqual(otherScores(3, 9), [8, 9]);
+  assert.deepEqual(otherScores(5, 11), [1, 2, 10, 11]);
+});
+
+test("initials for the scorecard, told apart when two players share them", () => {
+  assert.deepEqual(shortInitials(["Scott Jones", "Mary Ann Lee", "Madonna", "bob baker"]), ["SJ", "ML", "Ma", "BB"]);
+  assert.deepEqual(shortInitials(["Scott Jones", "Sam Johnson"]), ["ScJ", "SaJ"]);
+  assert.deepEqual(shortInitials(["Scott Jones", "Scott Johnson", ""]), ["SJ1", "SJ2", "?"]);
 });
 
 // ---------------------------------------------------------------- moving between holes

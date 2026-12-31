@@ -29,12 +29,20 @@ export function scoreButtons(par) {
   return BUTTONS.map((b) => ({ key: b.key, label: b.label, score: par + b.toPar, mark: scoreMark(par + b.toPar, par) })).filter((b) => b.score >= 1);
 }
 
-/** A score typed under "Other": a whole number from 1 to max, or null. */
-export function parseOtherScore(raw, max) {
-  const t = String(raw ?? "").trim();
-  if (!/^\d{1,2}$/.test(t)) return null;
-  const n = Number(t);
-  return n >= 1 && n <= max ? n : null;
+/** What "Other" offers: every score from 1 to max that doesn't have its own button. */
+export function otherScores(par, max) {
+  const shown = new Set(scoreButtons(par).map((b) => b.score));
+  return Array.from({ length: max }, (_, k) => k + 1).filter((n) => !shown.has(n));
+}
+
+/** Two-letter tags for the scorecard's rows ("Scott Jones" -> "SJ"), made different from each other when two would match. */
+export function shortInitials(names) {
+  const words = names.map((n) => String(n || "").trim().split(/\s+/).filter(Boolean));
+  const tag = (w, first) => (w.length === 0 ? "?" : (w[0].slice(0, first) + (w.length > 1 ? w[w.length - 1][0].toUpperCase() : "")).replace(/^./, (c) => c.toUpperCase()));
+  const count = (list, t) => list.filter((x) => x === t).length;
+  const short = words.map((w) => tag(w, w.length > 1 ? 1 : 2));
+  const longer = words.map((w, k) => (count(short, short[k]) > 1 ? tag(w, w.length > 1 ? 2 : 3) : short[k]));
+  return longer.map((t, k) => (count(longer, t) > 1 ? `${short[k]}${longer.slice(0, k + 1).filter((x) => x === t).length}` : t));
 }
 
 /** All 18 holes in the order a group plays them, from any starting hole (a shotgun start wraps from 18 to 1). */
