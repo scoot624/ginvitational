@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState } from "react";
 import { StrokeDots } from "../../components/StrokeMarks";
 import { useSwipe } from "../../hooks/useSwipe";
+import { cardRows, cellSpan } from "../../lib/scorecardRows";
 import { otherScores, scoreButtons, scoreMark, shortInitials, stepHole, UNDO_MS } from "../../lib/scoreEntry";
 import { FONT_DISPLAY, PALETTE, THEME, styles } from "../../theme";
 
@@ -27,7 +28,7 @@ function ScoreMark({ score, mark, size = 26 }) {
   );
 }
 
-function Scorecard({ players, pars, hole, entry, scoreOf, strokesOf, onSelect }) {
+function Scorecard({ players, pars, hole, entry, scoreOf, strokesOf, sharedOn, onSelect }) {
   const scroller = useRef(null);
   // keep the hole being scored in view, with the one before it showing
   useEffect(() => {
@@ -38,7 +39,9 @@ function Scorecard({ players, pars, hole, entry, scoreOf, strokesOf, onSelect })
     el.scrollTo({ left: Math.max(0, (column - 1) * HOLE_W), behavior: calm ? "auto" : "smooth" });
   }, [hole]);
 
-  const inits = shortInitials(players.map((p) => p.name));
+  const initials = shortInitials(players.map((p) => p.name));
+  const inits = new Map(players.map((p, i) => [p.id, initials[i]]));
+  const rows = cardRows(players, sharedOn, scoreOf); // one ball between partners shows one score
   const sum = (id, holes) => holes.reduce((n, h) => n + (scoreOf(id, h) ?? 0), 0);
   const parSum = (holes) => holes.reduce((n, h) => n + pars[h - 1], 0);
   const cell = { width: HOLE_W, minWidth: HOLE_W, height: 42, padding: 0, textAlign: "center", borderBottom: `1px solid ${THEME.border}`, position: "relative" };
@@ -80,30 +83,47 @@ function Scorecard({ players, pars, hole, entry, scoreOf, strokesOf, onSelect })
                 (label, holes) => <td key={label} style={{ ...total, ...heavy, fontWeight: 600 }}>{parSum(holes)}</td>
               )}
             </tr>
-            {players.map((p, i) => (
-              <tr key={p.id}>
-                <th scope="row" aria-label={p.name} title={p.name} style={nameCell}>
-                  <span style={{ display: "grid", placeItems: "center", width: 36, height: 36, borderRadius: "50%", background: THEME.btn, color: p.color || THEME.textMuted, fontSize: 12, fontWeight: 800 }}>{inits[i]}</span>
-                </th>
-                {line(
-                  (h) => {
-                    const s = scoreOf(p.id, h);
-                    const on = h === hole && !!entry?.players.some((x) => x.id === p.id);
-                    return (
-                      <td key={h} data-testid={`cell-${p.id}-${h}`} data-on={on || undefined} style={{ ...cell, background: on ? THEME.btnStrong : undefined }}>
-                        <button type="button" style={plain} aria-label={`${p.name}, hole ${h}: ${s ?? "no score"}`} aria-current={on || undefined} onClick={() => onSelect(h, p.id)}>
-                          {s != null ? <ScoreMark score={s} mark={scoreMark(s, pars[h - 1])} /> : null}
-                        </button>
-                        <span style={{ position: "absolute", top: 3, right: 4, lineHeight: 0, pointerEvents: "none" }}>
-                          <StrokeDots n={strokesOf(p.id, h)} size={5} />
-                        </span>
-                      </td>
-                    );
-                  },
-                  (label, holes) => <td key={label} data-testid={`${label}-${p.id}`} style={total}>{sum(p.id, holes) || ""}</td>
-                )}
-              </tr>
-            ))}
+            {rows.map((row, i) => {
+              const p = row.players[0];
+              const names = row.players.map((x) => x.name).join(" / ");
+              // a heavier line after each team, so partners read as a pair
+              const last = (span) => {
+                const next = rows[i + span];
+                return row.team && next && next.team !== row.team ? { borderBottom: `2px solid ${THEME.borderStrong}` } : null;
+              };
+              return (
+                <tr key={p.id}>
+                  <th scope="row" aria-label={names} title={names} style={{ ...nameCell, ...last(1) }}>
+                    <span style={{ display: "grid", placeItems: "center", alignContent: "center", width: 36, minHeight: 36, padding: row.players.length > 1 ? "3px 0" : 0, borderRadius: row.players.length > 1 ? 18 : "50%", background: THEME.btn, color: p.color || THEME.textMuted, fontSize: 12, fontWeight: 800, lineHeight: 1.25 }}>
+                      {row.players.map((x) => <span key={x.id}>{inits.get(x.id)}</span>)}
+                    </span>
+                  </th>
+                  {line(
+                    (h) => {
+                      const span = cellSpan(rows, i, [h], sharedOn, scoreOf);
+                      if (span === 0) return null; // the partner above shows this hole's one score
+                      const s = scoreOf(p.id, h);
+                      const on = h === hole && !!entry?.players.some((x) => x.id === p.id);
+                      const who = span > 1 ? rows.slice(i, i + span).map((r) => r.players[0].name).join(" / ") : names;
+                      return (
+                        <td key={h} rowSpan={span} data-testid={`cell-${p.id}-${h}`} data-on={on || undefined} style={{ ...cell, ...last(span), height: 42 * span, background: on ? THEME.btnStrong : undefined }}>
+                          <button type="button" style={{ ...plain, height: 40 * span }} aria-label={`${who}, hole ${h}: ${s ?? "no score"}`} aria-current={on || undefined} onClick={() => onSelect(h, p.id)}>
+                            {s != null ? <ScoreMark score={s} mark={scoreMark(s, pars[h - 1])} /> : null}
+                          </button>
+                          <span style={{ position: "absolute", top: 3, right: 4, lineHeight: 0, pointerEvents: "none" }}>
+                            <StrokeDots n={strokesOf(p.id, h)} size={5} />
+                          </span>
+                        </td>
+                      );
+                    },
+                    (label, holes) => {
+                      const span = cellSpan(rows, i, holes, sharedOn, scoreOf);
+                      return span === 0 ? null : <td key={label} rowSpan={span} data-testid={`${label}-${p.id}`} style={{ ...total, ...last(span), height: 42 * span }}>{sum(p.id, holes) || ""}</td>;
+                    }
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -116,6 +136,7 @@ function Scorecard({ players, pars, hole, entry, scoreOf, strokesOf, onSelect })
  *   order        the holes in playing order;  pars / strokeIndex: 18 numbers each
  *   hole, entry  what is being scored now; entry: { key, players: [{ id, name }] }
  *   scoreOf(id, hole) -> number | null      strokesOf(id, hole) -> dots to show
+ *   sharedOn(id, hole) -> the ids playing one ball with them on that hole (shown as one score)
  *   yards        the yardage to show for this hole, or null to leave it out
  *   holeNote     a word after the hole number ("Lower"), or ""
  *   nameNote     a word after the player's name ("Handicap 8"), or ""
@@ -125,7 +146,7 @@ function Scorecard({ players, pars, hole, entry, scoreOf, strokesOf, onSelect })
  * Reports: onSelect(hole, playerId | null), onScore(entry, score | null), onUndo(), onUndoGone().
  * children go under the buttons (drink buttons, a "not saved" message).
  */
-export function ScoreSheet({ players, order, pars, strokeIndex, hole, entry, scoreOf, strokesOf, yards = null, holeNote = "", nameNote = "", maxScore = 20, allowNoScore = false, undo = null, done = false, onSelect, onScore, onUndo, onUndoGone, children }) {
+export function ScoreSheet({ players, order, pars, strokeIndex, hole, entry, scoreOf, strokesOf, sharedOn = (id) => [id], yards = null, holeNote = "", nameNote = "", maxScore = 20, allowNoScore = false, undo = null, done = false, onSelect, onScore, onUndo, onUndoGone, children }) {
   const here = `${hole}|${entry?.key}`;
   const [otherAt, setOtherAt] = useState(null); // "Other" is open for this hole and player only, so moving on closes it
   const otherOpen = otherAt === here;
@@ -192,7 +213,7 @@ export function ScoreSheet({ players, order, pars, strokeIndex, hole, entry, sco
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12 }}>
-      <Scorecard players={players} pars={pars} hole={hole} entry={entry} scoreOf={scoreOf} strokesOf={strokesOf} onSelect={onSelect} />
+      <Scorecard players={players} pars={pars} hole={hole} entry={entry} scoreOf={scoreOf} strokesOf={strokesOf} sharedOn={sharedOn} onSelect={onSelect} />
 
       <div {...swipe} data-testid="score-sheet" style={{ ...styles.card, borderRadius: 26, padding: "14px 12px", touchAction: "pan-y pinch-zoom" }}>
         <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 12 }}>

@@ -97,6 +97,7 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
         entry={entry}
         scoreOf={scoreOf}
         strokesOf={(id, h) => entryWith(id, h)?.strokes ?? 0}
+        sharedOn={(id, h) => entryWith(id, h)?.players.map((p) => p.id) ?? [id]}
         nameNote={nameNote}
         maxScore={20}
         undo={undo}
