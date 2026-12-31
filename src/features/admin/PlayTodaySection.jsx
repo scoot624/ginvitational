@@ -8,12 +8,13 @@ import { supabase } from "../../lib/supabase";
 import { errToText } from "../../lib/util";
 import { styles } from "../../theme";
 
-// Admin → Play Today page: the name, heading and logo of the everyday side of the homepage.
+// Admin → Play Today page: the name, wording and logo of the everyday side of the homepage.
 
 const FIELDS = [
   ["tabName", "Tab name"],
   ["heading", "Heading"],
   ["subheading", "Line underneath"],
+  ["footnote", "Line at the bottom"],
 ];
 
 // what to show in the boxes: blank where the default is in use
@@ -21,6 +22,7 @@ const toDraft = (p) => ({
   tabName: p.tabName === PLAY_TODAY_DEFAULTS.tabName ? "" : p.tabName,
   heading: p.heading === PLAY_TODAY_DEFAULTS.heading ? "" : p.heading,
   subheading: p.subheading === PLAY_TODAY_DEFAULTS.subheading ? "" : p.subheading,
+  footnote: p.footnote === PLAY_TODAY_DEFAULTS.footnote ? "" : p.footnote,
   logo: p.logo,
 });
 
