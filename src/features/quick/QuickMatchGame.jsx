@@ -239,7 +239,6 @@ export function QuickMatchGame({ id, onHome, scoring, listen }) {
       {pressSetup && <QuickSetupNotice which={pressSetup} />}
       <div style={{ ...styles.card, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <div data-testid="summary" style={{ minWidth: 0, fontSize: 14, overflowWrap: "anywhere" }}>
-          <span style={{ color: THEME.textMuted }}>Bets </span>
           <b>{nassauSummary(result)}</b>
           {result.money ? <div style={{ fontSize: 12, color: THEME.textMuted }}>{moneySummary(result)}</div> : null}
         </div>

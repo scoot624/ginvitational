@@ -76,7 +76,7 @@ export default function QuickMatchApp() {
               clearCurrentMatch();
               saveHomeView("today", playToday.switchedAt);
             }} style={{ ...styles.navBtn, textDecoration: "none", fontSize: 13 }}>
-            ‹ {playToday.tabName}
+            ‹ Home
           </a>
         </div>
 
