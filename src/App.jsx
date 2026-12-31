@@ -8,13 +8,14 @@ import { LeaderboardScreen } from "./features/leaderboard/LeaderboardScreen";
 import { PrintTwoUpScorecards } from "./features/print/PrintCards";
 import { CodeScreen } from "./features/scoring/CodeScreen";
 import { EnterScoresScreen } from "./features/scoring/EnterScoresScreen";
-import { pendingKey, readPendingScores, writePendingScores } from "./features/scoring/pendingScores";
+import { isDue, pendingKey, queueScores, readPendingScores, releaseScores, unqueueScores, writePendingScores } from "./features/scoring/pendingScores";
 import { TvMode } from "./features/tv/TvMode";
 import { EventDataContext } from "./hooks/eventDataContext";
 import { useEventData } from "./hooks/useEventData";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { DEFAULT_TAGLINE } from "./lib/branding";
 import { loadHomeView, saveHomeView } from "./lib/homeViews";
+import { UNDO_MS } from "./lib/scoreEntry";
 import { SWING_WINDOW_MS, computeBroadcastEvents, planPosts, safeDedupeKey } from "./lib/broadcastEngine";
 import { ADMIN_PIN, ROUND_OVERALL } from "./lib/config";
 import { PARS, STROKE_INDEX, netScoreForHole } from "./lib/course";
@@ -23,7 +24,7 @@ import { activeGamesOf, buildGameResults } from "./lib/gameResults";
 import { isMatchFormat, isSharedBallFormat, isTeamFormat } from "./lib/gameConfig";
 import { buildTeamHoleScores, computeTeamEvents } from "./lib/teamBroadcast";
 import { computeMatchEvents } from "./lib/matchBroadcast";
-import { clearAdminUnlocked, clearDraft, clearSession, isAdminUnlocked, loadDraft, loadSession, saveDraft, saveSession, setAdminUnlocked } from "./lib/sessionStore";
+import { clearAdminUnlocked, clearDraft, clearSession, isAdminUnlocked, loadSession, saveSession, setAdminUnlocked } from "./lib/sessionStore";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
 import { readBrowserSetting, settingDefault, writeBrowserSetting } from "./lib/settingsRegistry";
@@ -132,17 +133,14 @@ export default function App() {
   const [activeFoursome, setActiveFoursome] = useState(null);
   const [activePlayers, setActivePlayers] = useState([]);
 
-  // Enter Scores: hole-by-hole typing UI
+  // Enter Scores: the hole on screen
   const [hole, setHole] = useState(1);
-  const [holeInputs, setHoleInputs] = useState({});
   // Scores saved on this phone that have not reached the database yet.
   const [pendingScores, setPendingScores] = useState(() => readPendingScores());
   const [pendingErr, setPendingErr] = useState("");
+  const [stuckCount, setStuckCount] = useState(0); // scores that should have gone up by now and haven't
   const uploadingRef = useRef(false);
   const uploadAgainRef = useRef(false);
-  // True once this foursome has wrapped all the way back around to their
-  // starting hole after entering their 18th hole (shotgun starts).
-  const [roundComplete, setRoundComplete] = useState(false);
 
   // Foursomes sanity-check list is collapsed by default — after an import,
   // most visits to Admin don't need every player re-scanned every time.
@@ -575,7 +573,12 @@ export default function App() {
   const hasPendingScores = pendingScores.length > 0;
   useEffect(() => {
     if (!hasPendingScores) return;
-    const id = setInterval(uploadPendingScores, 10_000);
+    const retry = () => {
+      // an upload that just hangs (one bar of signal) never fails, so also notice scores that are simply late
+      setStuckCount(readPendingScores().filter((q) => isDue(q, Date.now() - 5000)).length);
+      uploadPendingScores();
+    };
+    const id = setInterval(retry, 10_000);
     window.addEventListener("online", uploadPendingScores);
     uploadPendingScores();
     return () => {
@@ -584,6 +587,28 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hasPendingScores]);
+
+  // A tapped score is sent once it can no longer be undone.
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...pendingScores.filter((q) => !isDue(q, now)).map((q) => q.dueAt));
+    if (!Number.isFinite(next)) return;
+    const id = setTimeout(uploadPendingScores, next - now + 20);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScores]);
+
+  // Leaving the page (screen off, another app): don't wait, or the score would sit on a sleeping phone.
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.visibilityState !== "hidden" || readPendingScores().length === 0) return;
+      keepPending(releaseScores(readPendingScores(), Date.now()));
+      uploadPendingScores();
+    };
+    document.addEventListener("visibilitychange", onHidden);
+    return () => document.removeEventListener("visibilitychange", onHidden);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Hole-in-one popup: the newest ace from the last 10 minutes this phone hasn't dismissed yet.
   useEffect(() => {
@@ -803,8 +828,6 @@ export default function App() {
     const startHole = opts.hole != null ? Math.min(18, Math.max(1, clampInt(opts.hole, 1))) : clampInt(f.starting_hole, 1);
     setHole(startHole);
     saveSession({ code: f.code, hole: startHole }); // this phone stays in this foursome across a sleep or a reload
-    setHoleInputs({});
-    setRoundComplete(false);
     setTab("enter");
   }
 
@@ -825,9 +848,7 @@ export default function App() {
    * every hole in a standalone Scramble game, or a "shared" segment
    * (Scramble) of an active composite game — and 2+ of these players are
    * teammates in that game, they collapse into one shared group — same
-   * score gets saved under every member (saveHoleThenNavigate doesn't need
-   * to change: it already just writes whatever's in holeInputs[p.id] for
-   * each player).
+   * score gets saved under every member.
    */
   function holeEntryGroups(holeNum, playersInGroup) {
     // Each entry is a set of players who share ONE score on this hole.
@@ -893,31 +914,13 @@ export default function App() {
     return groups;
   }
 
+  // Keeps the saved hole (and its 24 hours) up to date.
   useEffect(() => {
-    if (!activeFoursome) return;
-    const obj = {};
-    for (const p of activePlayers) {
-      const existing = getExistingScore(p.id, hole, activeFoursome.round_id);
-      obj[p.id] = existing != null ? String(existing) : "";
-    }
-    // Typed but not saved before a reload: they come back, but only into boxes that are still empty, so a draft can never
-    // overwrite a score that is already saved.
-    const draft = loadDraft(activeFoursome.code, hole);
-    for (const p of activePlayers) if (obj[p.id] === "" && draft[p.id]) obj[p.id] = draft[p.id];
-    setHoleInputs(obj);
-    saveSession({ code: activeFoursome.code, hole }); // keeps the saved hole (and its 24 hours) up to date
+    if (activeFoursome) saveSession({ code: activeFoursome.code, hole });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFoursome?.id, hole]);
 
-  // What the scorekeeper types is remembered as a draft for this foursome and hole until the hole is saved.
-  function setHoleInputsDraft(updater) {
-    setHoleInputs((prev) => {
-      const next = typeof updater === "function" ? updater(prev) : updater;
-      if (activeFoursome) saveDraft({ code: activeFoursome.code, hole, values: next });
-      return next;
-    });
-  }
-  // Change Code forgets the foursome (and anything typed for it)
+  // Switch Group forgets the foursome
   function setActiveFoursomeSaved(f) {
     if (f == null) {
       clearSession();
@@ -926,16 +929,21 @@ export default function App() {
     setActiveFoursome(f);
   }
 
-  // Sends every waiting score. Anything the database refuses (offline, error) stays queued
-  // and is shown in the banner; the rest is removed once it is safely uploaded.
+  function keepPending(list) {
+    writePendingScores(list); // the phone first, so nothing can be lost
+    setPendingScores(list);
+  }
+
   // Throw away scores still waiting to upload on this phone (for one round, or all), e.g. after they are deleted in Admin.
   function discardUnsentScores(roundId = null) {
     const keep = roundId ? readPendingScores().filter((q) => q.round_id !== roundId) : [];
-    writePendingScores(keep);
-    setPendingScores(keep);
+    keepPending(keep);
     setPendingErr("");
+    setStuckCount(0);
   }
 
+  // Sends every waiting score that is due. Anything the database refuses (offline, error) stays queued
+  // and is shown in the banner; the rest is removed once it is safely uploaded.
   async function uploadPendingScores() {
     if (uploadingRef.current) {
       uploadAgainRef.current = true; // something new was queued mid-upload: go round again
@@ -945,64 +953,59 @@ export default function App() {
     try {
       do {
         uploadAgainRef.current = false;
-        const queue = readPendingScores();
+        const queue = readPendingScores().filter((q) => isDue(q, Date.now()));
         if (queue.length === 0) break;
         const failed = new Set();
         let lastError = "";
         for (const item of queue) {
-          const { error } = await supabase
-            .from("scores")
-            .upsert(
-              { player_id: item.player_id, hole: item.hole, score: item.score, round_id: item.round_id },
-              { onConflict: "player_id,hole,round_id" }
-            );
+          const row = { player_id: item.player_id, hole: item.hole, round_id: item.round_id };
+          const { error } =
+            item.score == null
+              ? await supabase.from("scores").delete().match(row) // an undone first score
+              : await supabase.from("scores").upsert({ ...row, score: item.score }, { onConflict: "player_id,hole,round_id" });
           if (error) {
             failed.add(pendingKey(item));
             lastError = errToText(error);
           }
         }
-        // Keep what failed, plus anything queued while this upload was running.
         const sent = new Map(queue.filter((q) => !failed.has(pendingKey(q))).map((q) => [pendingKey(q), q.score]));
+        // Reload before dropping them from the queue, or a saved score would blink off the card. If the reload fails they
+        // stay queued and are sent again, which changes nothing.
+        if (sent.size > 0) {
+          const loaded = await loadScores();
+          if (!loaded.ok) {
+            sent.clear();
+            lastError = lastError || loaded.error;
+          }
+        }
+        // Keep what failed, plus anything queued while this upload was running.
         const remaining = readPendingScores().filter((c) => !(sent.has(pendingKey(c)) && sent.get(pendingKey(c)) === c.score));
-        writePendingScores(remaining);
-        setPendingScores(remaining);
-        setPendingErr(remaining.length ? lastError : "");
-        if (sent.size > 0) await loadScores();
+        keepPending(remaining);
+        setPendingErr(lastError);
+        setStuckCount(lastError ? remaining.filter((q) => isDue(q, Date.now())).length : 0);
       } while (uploadAgainRef.current);
     } finally {
       uploadingRef.current = false;
     }
   }
 
-  // Returns false only when a typed score is invalid (nothing is saved or moved).
-  async function saveHoleThenNavigate(nextHole) {
-    if (!activeFoursome) return false;
+  // Enter Scores: one tap. entries: [{ player_id, hole, score }]. Returns what undoScores needs to take it back.
+  function saveScores(entries) {
+    const queue = readPendingScores();
+    const rows = entries.map((e) => ({ ...e, round_id: activeFoursome.round_id }));
+    const keys = new Set(rows.map(pendingKey));
+    const taken = {
+      before: rows.map((r) => ({ ...r, score: getExistingScore(r.player_id, r.hole, r.round_id) })),
+      queued: queue.filter((q) => keys.has(pendingKey(q))),
+    };
+    keepPending(queueScores(queue, rows, { now: Date.now(), holdMs: UNDO_MS }));
+    uploadPendingScores(); // the score before this one can go now
+    return taken;
+  }
 
-    const entries = [];
-    for (const p of activePlayers) {
-      const raw = (holeInputs[p.id] ?? "").trim();
-      if (!raw) continue;
-      const sc = clampInt(raw, 0);
-      if (sc < 1 || sc > 20) {
-        alert(`Score for ${p.name} looks wrong (1–20).`);
-        return false;
-      }
-      entries.push({ player_id: p.id, hole, score: sc, round_id: activeFoursome.round_id });
-    }
-
-    clearDraft(); // the typed scores are about to be written to the phone's own queue below
-    if (entries.length > 0) {
-      // Write to the phone first, so nothing can be lost; then try to send.
-      const next = [...readPendingScores().filter((q) => !entries.some((e) => pendingKey(e) === pendingKey(q))), ...entries];
-      writePendingScores(next);
-      setPendingScores(next);
-      await uploadPendingScores();
-    } else {
-      await loadScores();
-    }
-
-    setHole(nextHole);
-    return true;
+  function undoScores(taken) {
+    keepPending(unqueueScores(readPendingScores(), taken, Date.now()));
+    uploadPendingScores();
   }
 
   return (
@@ -1098,7 +1101,7 @@ export default function App() {
           </header>
         )}
 
-        {pendingScores.length + drinkLog.pendingCount > 0 && (
+        {stuckCount + drinkLog.pendingCount > 0 && (
           <div
             role="status"
             style={{
@@ -1115,7 +1118,7 @@ export default function App() {
             <div style={{ minWidth: 0, fontSize: 14 }}>
               <b>
                 {[
-                  pendingScores.length ? `${pendingScores.length} score${pendingScores.length === 1 ? "" : "s"}` : null,
+                  stuckCount ? `${stuckCount} score${stuckCount === 1 ? "" : "s"}` : null,
                   drinkLog.pendingCount ? `${drinkLog.pendingCount} drink change${drinkLog.pendingCount === 1 ? "" : "s"}` : null,
                 ]
                   .filter(Boolean)
@@ -1146,7 +1149,7 @@ export default function App() {
         {tab === "leaderboard" && <LeaderboardScreen selectedRoundId={selectedRoundId} setSelectedRoundId={setSelectedRoundId} gameResults={gameResults} selectedGameId={selectedGameId} setSelectedGameId={setSelectedGameId} unlockGameBoard={unlockGameBoard} matchEntriesByGame={matchEntriesByGame} scorecardPlayerId={scorecardPlayerId} setScorecardPlayerId={setScorecardPlayerId} scorecardPlayer={scorecardPlayer} />}
 
         {/* ENTER SCORES */}
-        {tab === "enter" && <EnterScoresScreen activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursomeSaved} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} roundComplete={roundComplete} setRoundComplete={setRoundComplete} saveHoleThenNavigate={saveHoleThenNavigate} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} holeInputs={holeInputs} setHoleInputs={setHoleInputsDraft} />}
+        {tab === "enter" && activeFoursome && <EnterScoresScreen key={activeFoursome.id} activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursomeSaved} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} setHole={setHole} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} scoreOf={(pid, h) => getExistingScore(pid, h, activeFoursome.round_id)} saveScores={saveScores} undoScores={undoScores} />}
 
     {/* ADMIN */}
     {tab === "admin" && <AdminScreen adminOn={adminOn} adminPin={adminPin} setAdminPin={setAdminPin} enterAdmin={enterAdmin} setAdminOn={setAdminOnSaved} setTab={setTab} printGame={printGame} setPrintGameId={setPrintGameId} logoSrc={logoSrc} setPrintAllOn={setPrintAllOn} printQr={printQr} setPrintQr={setPrintQr} phoneSetupOn={phoneSetupOn} eventName={eventName} setPhoneSetupOn={setPhoneSetupOn} isWide={isWide} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} tagline={tagline} customLogo={customLogo} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />}

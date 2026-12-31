@@ -1,15 +1,16 @@
+import { useState } from "react";
+import { ScoreSheet } from "./ScoreSheet";
 import { DrinkControls } from "../drinks/DrinkControls";
-import { StrokeDots } from "../../components/StrokeMarks";
-import { useSwipe } from "../../hooks/useSwipe";
 import { useEventDataContext } from "../../hooks/eventDataContext";
 import { PARS, STROKE_INDEX } from "../../lib/course";
 import { clampInt, hcpLabel } from "../../lib/golf";
+import { afterScore, holeOrder, makeUndo, openingEntry, scoredText } from "../../lib/scoreEntry";
 import { strokesForEntry } from "../../lib/strokes";
 import { THEME, styles } from "../../theme";
 
-// Enter Scores, step 2: type each hole for your group.
+// Enter Scores, step 2: tap each player's score. A tap saves by itself (saveScores in App.jsx) and moves on.
 
-export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActivePlayers, setEntryCode, setTab, hole, roundComplete, setRoundComplete, saveHoleThenNavigate, holeEntryGroups, activePlayers, holeInputs, setHoleInputs }) {
+export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActivePlayers, setEntryCode, setTab, hole, setHole, holeEntryGroups, activePlayers, scoreOf, saveScores, undoScores }) {
   const {
     appSettings,
     rounds,
@@ -21,191 +22,100 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
     matches,
     matchPlayers,
     fieldOffset,
-    scores,
   } = useEventDataContext();
   // everything the stroke marker needs to follow the same handicap rules the Leaderboard uses
-  const strokeEnv = { games, gameTeams, gameTeamMembers, playersById, matches, matchPlayers, fieldOffset, STROKE_INDEX, roundId: activeFoursome?.round_id };
+  const strokeEnv = { games, gameTeams, gameTeamMembers, playersById, matches, matchPlayers, fieldOffset, STROKE_INDEX, roundId: activeFoursome.round_id };
 
-  // Swiping does what the two buttons do (it saves the hole first), except at the ends of the round: finishing takes a tap.
-  const firstHole = clampInt(activeFoursome?.starting_hole, 1);
-  const lastHole = firstHole === 1 ? 18 : firstHole - 1;
-  const swipe = useSwipe((dir) => {
-    if (roundComplete || hole === (dir === "next" ? lastHole : firstHole)) return;
-    if (dir === "next") saveHoleThenNavigate(hole === 18 ? 1 : hole + 1);
-    else saveHoleThenNavigate(hole === 1 ? 18 : hole - 1);
-  });
-  const holeIsIn = (h) =>
-    activePlayers.length > 0 &&
-    activePlayers.every((p) => scores.some((s) => s.player_id === p.id && clampInt(s.hole, 0) === h && s.round_id === activeFoursome?.round_id));
+  // Who is scored on each hole (a player, or a team sharing one ball), and the strokes they get there.
+  const order = holeOrder(clampInt(activeFoursome.starting_hole, 1));
+  const byHole = PARS.map((_, i) => holeEntryGroups(i + 1, activePlayers).map((g) => ({ ...g, strokes: strokesForEntry(g, i + 1, strokeEnv).strokes })));
+  const entriesOn = (h) => byHole[h - 1];
+  const entryWith = (id, h) => entriesOn(h).find((e) => e.players.some((p) => p.id === id));
+  const rules = { entriesOn, isAnswered: (e, h) => e.players.every((p) => scoreOf(p.id, h) != null) };
+
+  // Kept as state, so a score arriving from another phone can't switch the player under someone's finger.
+  const [entryKey, setEntryKey] = useState(() => openingEntry(hole, rules));
+  const entry = entriesOn(hole).find((e) => e.key === entryKey) ?? entriesOn(hole).find((e) => e.key === openingEntry(hole, rules)) ?? null;
+  const [undo, setUndo] = useState(null);
+  const done = order.every((h) => entriesOn(h).every((e) => rules.isAnswered(e, h)));
+
+  const show = (h, key) => {
+    setHole(h);
+    setEntryKey(key);
+  };
+  const onSelect = (h, playerId) => show(h, (playerId && entryWith(playerId, h)?.key) || openingEntry(h, rules));
+
+  const onScore = (e, score) => {
+    if (e.players.every((p) => scoreOf(p.id, hole) === score)) return; // already that score
+    const corrected = rules.isAnswered(e, hole);
+    const back = makeUndo(e, hole, scoreOf);
+    const taken = saveScores(e.players.map((p) => ({ player_id: p.id, hole, score })));
+    setUndo((u) => ({ ...back, taken, id: (u?.id ?? 0) + 1, text: scoredText(e, hole, score) }));
+    const to = afterScore({ hole, entryKey: e.key, order, corrected }, rules);
+    show(to.hole, to.entryKey);
+  };
+
+  const onUndo = () => {
+    undoScores(undo.taken);
+    show(undo.hole, undo.entryKey);
+    setUndo(null);
+  };
+
+  const nameNote = !entry ? "" : entry.shared ? "one shared ball" : `(${hcpLabel(entry.players[0].handicap)})`;
 
   return (
-          <div style={styles.card}>
-            <div style={styles.cardHeaderRow}>
-              <div>
-                <div style={styles.cardTitle}>Enter Scores</div>
-                <div style={{ fontSize: 12, color: THEME.textMuted, marginTop: 6 }}>
-                  Foursome: <b>{activeFoursome?.group_name}</b> • Code: <b>{activeFoursome?.code}</b>
-                  {appSettings.multi_round_enabled && activeFoursome && (
-                    <>
-                      {" "}
-                      • Round: <b>{rounds.find((r) => r.id === activeFoursome.round_id)?.label || "—"}</b>
-                    </>
-                  )}
-                </div>
-              </div>
-              <button
-                style={styles.smallBtn}
-                onClick={() => {
-                  setActiveFoursome(null);
-                  setActivePlayers([]);
-                  setEntryCode("");
-                  setTab("code");
-                }}
-              >
-                Switch Group
-              </button>
-            </div>
+    <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 12, maxWidth: 560, width: "100%", margin: "0 auto" }}>
+      <div style={{ ...styles.card, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div style={{ minWidth: 0, fontSize: 13, color: THEME.textMuted }}>
+          <b style={{ color: THEME.text }}>{activeFoursome.group_name}</b> • Code: <b>{activeFoursome.code}</b>
+          {appSettings.multi_round_enabled ? (
+            <>
+              {" "}
+              • <b>{rounds.find((r) => r.id === activeFoursome.round_id)?.label || "—"}</b>
+            </>
+          ) : null}
+        </div>
+        <button
+          style={{ ...styles.smallBtn, flex: "none", minHeight: 44 }}
+          onClick={() => {
+            setActiveFoursome(null);
+            setActivePlayers([]);
+            setEntryCode("");
+            setTab("code");
+          }}
+        >
+          Switch Group
+        </button>
+      </div>
 
-            <div {...swipe} data-testid="swipe-area" style={{ marginTop: 14, display: "grid", gap: 10, touchAction: "pan-y pinch-zoom" }}>
-              {(() => {
-                // Shotgun start: a group can start on any hole, plays 18 in
-                // order from there, and wraps around (e.g. start on 10 ->
-                // 10,11,...,18,1,2,...,9). "Last Hole"/"Save & Next" wrap
-                // through 1<->18 instead of stopping dead at the ends, and
-                // "starting hole" — not hole 1 — is this group's true start.
-                const startingHole = clampInt(activeFoursome?.starting_hole, 1);
-                const prevHole = hole === 1 ? 18 : hole - 1;
-                const nextHole = hole === 18 ? 1 : hole + 1;
-
-                if (roundComplete) {
-                  return (
-                    <div style={{ display: "grid", gap: 10 }}>
-                      <div style={{ fontSize: 18, fontWeight: 950 }}>All 18 holes entered ✅</div>
-                      <div style={styles.helpText}>
-                        Your group is all set. Tap below if you need to go back and fix a hole.
-                      </div>
-                      <button
-                        style={styles.smallBtn}
-                        onClick={() => {
-                          setRoundComplete(false);
-                          saveHoleThenNavigate(prevHole);
-                        }}
-                      >
-                        Review Last Hole
-                      </button>
-                    </div>
-                  );
-                }
-
-                return (
-                  <>
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(9, 1fr)", gap: 4 }}>
-                      {PARS.map((_, i) => {
-                        const h = i + 1;
-                        const on = h === hole;
-                        return (
-                          <button
-                            key={h}
-                            type="button"
-                            aria-label={`Hole ${h}${holeIsIn(h) ? ", scores in" : ""}`}
-                            aria-pressed={on}
-                            onClick={() => (on ? null : saveHoleThenNavigate(h))}
-                            style={{ ...styles.smallBtn, padding: 0, minHeight: 40, letterSpacing: 0, background: on ? THEME.btnStrong : holeIsIn(h) ? THEME.btn : "transparent", border: `1px solid ${on ? THEME.accent : THEME.border}` }}
-                          >
-                            {h}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    <div style={{ fontSize: 18, fontWeight: 950 }}>
-                      Hole {hole}{" "}
-                      <span style={{ opacity: 0.75, fontWeight: 700 }}>(Par {PARS[hole - 1]})</span>
-                    </div>
-
-                    <div style={{ display: "grid", gap: 10 }}>
-                      {holeEntryGroups(hole, activePlayers).map((grp) => {
-                        const stroke = strokesForEntry({ players: grp.players, shared: grp.shared }, hole, strokeEnv);
-                        return (
-                        <div key={grp.key} style={drinking.enabled ? { ...styles.scoreRow, flexWrap: "wrap" } : styles.scoreRow}>
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                              <div style={{ fontWeight: 950, overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>
-                                {grp.players.map((p) => `${p.name} (${hcpLabel(p.handicap)})`).join(" / ")}
-                              </div>
-                              {/* a dot per handicap stroke this player (or the shared ball) gets on this hole; a "+" gives one back */}
-                              {stroke.strokes ? (
-                                <span style={{ flex: "none", display: "inline-flex" }}>
-                                  <StrokeDots n={stroke.strokes} size={10} />
-                                </span>
-                              ) : null}
-                            </div>
-                            {grp.shared ? (
-                              <div style={{ fontSize: 12, color: THEME.textMuted }}>Team score — one shared ball</div>
-                            ) : null}
-                          </div>
-
-                          <input
-                            style={{ ...styles.input, width: 92, textAlign: "center", fontSize: 16, fontWeight: 900 }}
-                            inputMode="numeric"
-                            placeholder="—"
-                            value={holeInputs[grp.players[0].id] ?? ""}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setHoleInputs((prev) => {
-                                const next = { ...prev };
-                                for (const p of grp.players) next[p.id] = val;
-                                return next;
-                              });
-                            }}
-                          />
-
-                          {/* Drinking Mode: + Drink / undo on their own full-width line (nothing shows when the mode is off).
-                              A shared ball still logs drinks per person. */}
-                          {drinking.enabled ? (
-                            <div style={{ flexBasis: "100%" }}>
-                              {grp.shared ? (
-                                grp.players.map((p) => (
-                                  <DrinkControls key={p.id} player={p} hole={hole} roundId={activeFoursome.round_id} showName />
-                                ))
-                              ) : (
-                                <DrinkControls player={grp.players[0]} hole={hole} roundId={activeFoursome.round_id} />
-                              )}
-                            </div>
-                          ) : null}
-                        </div>
-                        );
-                      })}
-                    </div>
-
-                    <div style={styles.navRow}>
-                      <button
-                        style={styles.smallBtn}
-                        disabled={hole === startingHole}
-                        onClick={() => saveHoleThenNavigate(prevHole)}
-                      >
-                        Last Hole
-                      </button>
-
-                      <button
-                        style={styles.bigBtn}
-                        onClick={async () => {
-                          const saved = await saveHoleThenNavigate(nextHole);
-                          if (saved && nextHole === startingHole) setRoundComplete(true);
-                        }}
-                      >
-                        {nextHole === startingHole ? "Save & Finish" : "Save & Next"}
-                      </button>
-                    </div>
-
-                    <div style={styles.helpText}>
-                      Type scores for your foursome, then hit <b>Save & Next</b> or swipe left. Swipe right to go back,
-                      or tap any hole number. Moving to another hole saves this one. Leaving a box blank means “no score yet”.
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
+      <ScoreSheet
+        players={activePlayers}
+        order={order}
+        pars={PARS}
+        strokeIndex={STROKE_INDEX}
+        hole={hole}
+        entry={entry}
+        scoreOf={scoreOf}
+        strokesOf={(id, h) => entryWith(id, h)?.strokes ?? 0}
+        nameNote={nameNote}
+        maxScore={20}
+        undo={undo}
+        done={done}
+        onSelect={onSelect}
+        onScore={onScore}
+        onUndo={onUndo}
+        onUndoGone={() => setUndo(null)}
+      >
+        {/* Drinking Mode: + Drink / undo for everyone in the group on this hole (nothing shows when the mode is off) */}
+        {drinking.enabled ? (
+          <div style={{ borderTop: `1px solid ${THEME.border}`, marginTop: 6, paddingTop: 4 }}>
+            <div style={{ fontSize: 12, color: THEME.textMuted, marginTop: 6 }}>Drinks on hole {hole}</div>
+            {activePlayers.map((p) => (
+              <DrinkControls key={p.id} player={p} hole={hole} roundId={activeFoursome.round_id} showName />
+            ))}
           </div>
+        ) : null}
+      </ScoreSheet>
+    </div>
   );
 }

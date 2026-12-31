@@ -5,6 +5,9 @@
 // An "entry" is one score to type: { key, players: [{ id, name }] }. It is one player, or a team sharing one ball.
 // Which entries a hole has can change from hole to hole (a multi-format round), so they are always asked for per hole.
 
+/** How long the last score can be undone. It stays on the phone until then (or until the next tap). */
+export const UNDO_MS = 8000;
+
 const BUTTONS = [
   { key: "eagle", label: "Eagle", toPar: -2 },
   { key: "birdie", label: "Birdie", toPar: -1 },

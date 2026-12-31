@@ -5,13 +5,12 @@
 import { useEffect, useRef, useState } from "react";
 import { StrokeDots } from "../../components/StrokeMarks";
 import { useSwipe } from "../../hooks/useSwipe";
-import { otherScores, scoreButtons, scoreMark, shortInitials, stepHole } from "../../lib/scoreEntry";
+import { otherScores, scoreButtons, scoreMark, shortInitials, stepHole, UNDO_MS } from "../../lib/scoreEntry";
 import { FONT_DISPLAY, PALETTE, THEME, styles } from "../../theme";
 
 const PAPER = "#F7F2E7"; // solid, so holes scrolling behind the names don't show through
 const NAME_W = 58;
 const HOLE_W = 50;
-const UNDO_MS = 8000;
 const DOUBLE_TAP_MS = 350;
 const FRONT = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 const BACK = FRONT.map((h) => h + 9);
@@ -132,6 +131,12 @@ export function ScoreSheet({ players, order, pars, strokeIndex, hole, entry, sco
   const otherOpen = otherAt === here;
   const locked = useRef(false); // just after a tap
 
+  // Open with the score buttons on screen, whatever sits above them, so nobody has to scroll before the first tap.
+  const buttonsEnd = useRef(null);
+  useEffect(() => {
+    buttonsEnd.current?.scrollIntoView({ block: "end" }); // braces matter: newer browsers return a promise, which React would take for a cleanup
+  }, []);
+
   const undoId = undo?.id;
   const gone = useRef(onUndoGone);
   useEffect(() => {
@@ -245,7 +250,7 @@ export function ScoreSheet({ players, order, pars, strokeIndex, hole, entry, sco
         ) : null}
 
         {/* always the same height, so the buttons don't jump when the message comes and goes */}
-        <div role="status" style={{ minHeight: 48, marginTop: 10 }}>
+        <div ref={buttonsEnd} role="status" style={{ minHeight: 48, marginTop: 10, scrollMarginBottom: 14 }}>
           {undo ? (
             <div data-testid="undo" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, minHeight: 48, padding: "0 6px 0 14px", borderRadius: 14, background: PALETTE.nightFairway, color: THEME.chromeText, fontSize: 14 }}>
               <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>{undo.text}</span>
