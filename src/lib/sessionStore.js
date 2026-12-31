@@ -1,13 +1,11 @@
 // "Stay signed in": what a phone remembers between page loads, all in one place.
 //   session  which foursome (by code) this phone is scoring, and the hole it was on
-//   draft    scores typed for the current hole but not saved yet
 //   admin    the fact that the Admin PIN was entered correctly (never the PIN itself)
 // This is a convenience, not security: the foursome code is a shared access code and the PIN check happens in the browser.
 // Every read and write is wrapped, because storage can be blocked (private browsing, some in-app browsers); when it is, each
 // function quietly does nothing and the app behaves exactly as it did before. Tested in tests/sessionStore.test.mjs.
 
 export const SESSION_KEY = "ginvitational_session";
-export const DRAFT_KEY = "ginvitational_draft";
 export const ADMIN_KEY = "ginvitational_admin";
 export const SESSION_MAX_MS = 24 * 60 * 60 * 1000; // an old code can't carry over to the next event
 export const ADMIN_MAX_MS = 4 * 60 * 60 * 1000;
@@ -73,37 +71,6 @@ export function loadSession({ now = Date.now(), storage } = {}) {
 
 export function clearSession(storage) {
   remove(SESSION_KEY, storage);
-}
-
-// ---------------------------------------------------------------- draft (typed, not yet saved)
-
-/** Remembers what is typed in the score boxes: { playerId: "5", ... } for this foursome and hole. Empty boxes are left out. */
-export function saveDraft({ code, hole, values }, { now = Date.now(), storage } = {}) {
-  if (!code || !holeOk(hole)) return;
-  const clean = {};
-  for (const [pid, v] of Object.entries(values || {})) {
-    const t = String(v ?? "").trim();
-    if (/^\d{1,2}$/.test(t)) clean[pid] = t;
-  }
-  if (Object.keys(clean).length === 0) {
-    clearDraft(storage);
-    return;
-  }
-  writeJson(DRAFT_KEY, { code: String(code).toUpperCase(), hole, values: clean, at: now }, storage);
-}
-
-/** The typed-but-unsaved values for this foursome and hole ({ playerId: "5" }), or {} if there are none. */
-export function loadDraft(code, hole, { now = Date.now(), storage } = {}) {
-  const v = readJson(DRAFT_KEY, storage);
-  if (!v || typeof v.values !== "object" || v.values === null) return {};
-  if (v.code !== String(code || "").toUpperCase() || v.hole !== hole || !fresh(v.at, SESSION_MAX_MS, now)) return {};
-  const out = {};
-  for (const [pid, t] of Object.entries(v.values)) if (/^\d{1,2}$/.test(String(t))) out[pid] = String(t);
-  return out;
-}
-
-export function clearDraft(storage) {
-  remove(DRAFT_KEY, storage);
 }
 
 // ---------------------------------------------------------------- admin unlock

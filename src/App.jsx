@@ -24,7 +24,7 @@ import { activeGamesOf, buildGameResults } from "./lib/gameResults";
 import { isMatchFormat, isSharedBallFormat, isTeamFormat } from "./lib/gameConfig";
 import { buildTeamHoleScores, computeTeamEvents } from "./lib/teamBroadcast";
 import { computeMatchEvents } from "./lib/matchBroadcast";
-import { clearAdminUnlocked, clearDraft, clearSession, isAdminUnlocked, loadSession, saveSession, setAdminUnlocked } from "./lib/sessionStore";
+import { clearAdminUnlocked, clearSession, isAdminUnlocked, loadSession, saveSession, setAdminUnlocked } from "./lib/sessionStore";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
 import { readBrowserSetting, settingDefault, writeBrowserSetting } from "./lib/settingsRegistry";
@@ -746,7 +746,6 @@ export default function App() {
       if (opts.quiet) {
         if (!keepSession) {
           clearSession();
-          clearDraft();
         }
         setTab("code");
       } else if (linked) {
@@ -879,7 +878,6 @@ export default function App() {
   function setActiveFoursomeSaved(f) {
     if (f == null) {
       clearSession();
-      clearDraft();
     }
     setActiveFoursome(f);
   }

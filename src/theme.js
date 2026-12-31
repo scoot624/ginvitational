@@ -425,20 +425,4 @@ giveBackMark: {
     background: "rgba(22,35,29,0.035)",
   },
 
-  scoreRow: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    padding: "10px 10px",
-    borderRadius: 14,
-    border: `1px solid ${THEME.border}`,
-    background: "rgba(22,35,29,0.035)",
-  },
-  navRow: {
-    marginTop: 10,
-    display: "grid",
-    gap: 10,
-    gridTemplateColumns: "1fr 1fr",
-  },
 };

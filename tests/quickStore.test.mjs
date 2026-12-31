@@ -78,7 +78,7 @@ test("blocked storage: everything quietly does nothing", () => {
   assert.deepEqual(loadSavedPlayers({ storage: blocked }), []);
 });
 
-import { clearCurrentMatch, loadCurrentMatch, loadQuickDraft, saveCurrentMatch, saveQuickDraft, QUICK_CURRENT_MAX_MS } from "../src/lib/quickStore.js";
+import { clearCurrentMatch, loadCurrentMatch, saveCurrentMatch, QUICK_CURRENT_MAX_MS } from "../src/lib/quickStore.js";
 
 test("the match you're in: remembered, kept fresh, forgotten on leaving or after 12 hours", () => {
   const storage = memory();
@@ -95,24 +95,9 @@ test("the match you're in: remembered, kept fresh, forgotten on leaving or after
   assert.equal(loadCurrentMatch({ now: NOW, storage }), null);
 });
 
-test("typed, unsaved scores survive a reload, belong to one match, and junk is dropped", () => {
-  const storage = memory();
-  saveQuickDraft(ID1, { 4: { 0: "5", 1: "" } }, { storage });
-  assert.deepEqual(loadQuickDraft(ID1, { storage }), { 4: { 0: "5", 1: "" } });
-  assert.deepEqual(loadQuickDraft(ID2, { storage }), {});
-  saveQuickDraft(ID2, {}, { storage }); // another match with nothing typed doesn't wipe it
-  assert.deepEqual(loadQuickDraft(ID1, { storage }), { 4: { 0: "5", 1: "" } });
-  saveQuickDraft(ID1, {}, { storage }); // saved: nothing left
-  assert.deepEqual(loadQuickDraft(ID1, { storage }), {});
-  saveQuickDraft(ID1, { 0: { 0: "4" }, 19: { 0: "4" }, 7: { 9: "4", 0: "abc" }, 8: null }, { storage });
-  assert.deepEqual(loadQuickDraft(ID1, { storage }), {});
-});
-
-test("blocked storage: the current match and drafts quietly do nothing", () => {
+test("blocked storage: the current match quietly does nothing", () => {
   const blocked = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); }, removeItem() { throw new Error("blocked"); } };
   saveCurrentMatch(ID1, { storage: blocked });
   clearCurrentMatch(blocked);
-  saveQuickDraft(ID1, { 1: { 0: "4" } }, { storage: blocked });
   assert.equal(loadCurrentMatch({ storage: blocked }), null);
-  assert.deepEqual(loadQuickDraft(ID1, { storage: blocked }), {});
 });

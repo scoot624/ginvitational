@@ -3,16 +3,12 @@ import assert from "node:assert/strict";
 import {
   ADMIN_KEY,
   ADMIN_MAX_MS,
-  DRAFT_KEY,
   SESSION_KEY,
   SESSION_MAX_MS,
   clearAdminUnlocked,
-  clearDraft,
   clearSession,
   isAdminUnlocked,
-  loadDraft,
   loadSession,
-  saveDraft,
   saveSession,
   setAdminUnlocked,
 } from "../src/lib/sessionStore.js";
@@ -65,23 +61,6 @@ test("Change Code forgets the session", () => {
   assert.equal(loadSession({ now: T0, storage }), null);
 });
 
-test("a draft is only for its own foursome and hole, keeps only digits, and goes when cleared", () => {
-  const storage = memory();
-  saveDraft({ code: "abc123", hole: 5, values: { p1: "5", p2: "", p3: " 6 ", p4: "abc", p5: "123", p6: "-1" } }, { now: T0, storage });
-  assert.deepEqual(loadDraft("ABC123", 5, { now: T0 + 60_000, storage }), { p1: "5", p3: "6" });
-  assert.deepEqual(loadDraft("ABC123", 6, { now: T0, storage }), {}); // another hole
-  assert.deepEqual(loadDraft("ZZZ999", 5, { now: T0, storage }), {}); // another foursome
-  assert.deepEqual(loadDraft("ABC123", 5, { now: T0 + SESSION_MAX_MS + 1000, storage }), {}); // too old
-  // emptying every box removes the draft
-  saveDraft({ code: "ABC123", hole: 5, values: { p1: "", p3: "" } }, { now: T0, storage });
-  assert.equal(storage.getItem(DRAFT_KEY), null);
-  saveDraft({ code: "ABC123", hole: 5, values: { p1: "4" } }, { now: T0, storage });
-  clearDraft(storage);
-  assert.deepEqual(loadDraft("ABC123", 5, { now: T0, storage }), {});
-  storage.setItem(DRAFT_KEY, "{broken");
-  assert.deepEqual(loadDraft("ABC123", 5, { now: T0, storage }), {});
-});
-
 test("the Admin unlock lasts 4 hours, is cleared by Exit Admin, and the PIN is never stored", () => {
   const storage = memory();
   assert.equal(isAdminUnlocked({ now: T0, storage }), false); // nothing saved: locked, as ever
@@ -103,13 +82,10 @@ test("blocked storage: nothing throws and nothing is remembered, so the app beha
   assert.doesNotThrow(() => {
     saveSession({ code: "ABC123", hole: 5 }, { now: T0, storage });
     clearSession(storage);
-    saveDraft({ code: "ABC123", hole: 5, values: { p1: "4" } }, { now: T0, storage });
-    clearDraft(storage);
     setAdminUnlocked({ now: T0, storage });
     clearAdminUnlocked(storage);
   });
   assert.equal(loadSession({ now: T0, storage }), null);
-  assert.deepEqual(loadDraft("ABC123", 5, { now: T0, storage }), {});
   assert.equal(isAdminUnlocked({ now: T0, storage }), false);
   // and with no storage object at all (a browser without localStorage)
   assert.equal(loadSession({ now: T0 }), null);
