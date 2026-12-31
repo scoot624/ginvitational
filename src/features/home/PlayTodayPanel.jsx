@@ -59,7 +59,7 @@ export function PlayTodayPanel({ playToday, tournamentLogo, builtInLogo }) {
       ) : null}
 
       <div style={{ marginTop: 14, textAlign: "center", fontSize: 12, color: THEME.textMuted }}>
-        Everyday matches with friends, not part of the tournament
+        {playToday.footnote}
       </div>
     </>
   );

@@ -57,3 +57,11 @@ test("pushing the Admin button moves every phone, and a tap afterwards still win
   // the push is kept when saved, even once the default is Play Today again
   assert.deepEqual(playTodayToSave(back), { switchedAt: 2000 });
 });
+
+test("the line at the bottom can be changed; blank goes back to the usual wording", () => {
+  assert.equal(readPlayToday(null).footnote, "Everyday matches with friends, not part of the tournament");
+  assert.equal(readPlayToday({ footnote: "  Skins on Friday  " }).footnote, "Skins on Friday");
+  assert.equal(readPlayToday({ footnote: "x".repeat(200) }).footnote.length, 80);
+  assert.deepEqual(playTodayToSave({ footnote: "Skins on Friday" }), { footnote: "Skins on Friday" });
+  assert.equal(playTodayToSave({ footnote: "" }), null);
+});

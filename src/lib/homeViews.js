@@ -5,11 +5,12 @@ export const PLAY_TODAY_DEFAULTS = {
   tabName: "Play Today",
   heading: "Manufacturers",
   subheading: "Golf & CC",
+  footnote: "Everyday matches with friends, not part of the tournament", // the small line at the bottom
   logo: null, // null = show the tournament's logo
   opensFirst: "today", // the default side, set by the button at the top of Admin
   switchedAt: 0, // changes each time that button is pushed, so phones drop the side they had picked before
 };
-export const PLAY_TODAY_LIMITS = { tabName: 16, heading: 30, subheading: 40 };
+export const PLAY_TODAY_LIMITS = { tabName: 16, heading: 30, subheading: 40, footnote: 80 };
 export const HOME_VIEWS = ["today", "tournament"];
 
 export const HOME_VIEW_KEY = "ginvitational_home_view"; // the side this phone last used
@@ -27,6 +28,7 @@ export function readPlayToday(raw) {
     tabName: text(r.tabName, PLAY_TODAY_DEFAULTS.tabName, PLAY_TODAY_LIMITS.tabName),
     heading: text(r.heading, PLAY_TODAY_DEFAULTS.heading, PLAY_TODAY_LIMITS.heading),
     subheading: text(r.subheading, PLAY_TODAY_DEFAULTS.subheading, PLAY_TODAY_LIMITS.subheading),
+    footnote: text(r.footnote, PLAY_TODAY_DEFAULTS.footnote, PLAY_TODAY_LIMITS.footnote),
     logo: typeof r.logo === "string" && r.logo.startsWith("data:image/") ? r.logo : null,
     opensFirst: HOME_VIEWS.includes(r.opensFirst) ? r.opensFirst : PLAY_TODAY_DEFAULTS.opensFirst,
     switchedAt: Number.isFinite(r.switchedAt) && r.switchedAt > 0 ? r.switchedAt : 0,
