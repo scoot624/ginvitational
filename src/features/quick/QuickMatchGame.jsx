@@ -1,23 +1,20 @@
-// One Quick Match: the live Nassau board, hole-by-hole score entry, and the share panel (link + QR code).
+// One Quick Match: score entry with its scorecard, the bets underneath, and buttons to share the match.
 // Anyone with the match's link can watch and enter scores. The screen asks the database for the match every few seconds,
 // so a second phone's scores show up on its own.
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { QrSvg } from "./QrSvg";
-import { QuickScorecard } from "./QuickScorecard";
 import { QuickScoring } from "./QuickScoring";
 import { QuickSetupNotice } from "./QuickSetupNotice";
-import { addQuickPress, deleteQuickMatch, loadQuickMatch, removeQuickPress } from "./quickApi";
+import { addQuickPress, loadQuickMatch, removeQuickPress } from "./quickApi";
 import { PARS, STROKE_INDEX } from "../../lib/course";
-import { computeNassau, moneySummary, nassauSummary, playOrder, tallyNote } from "../../lib/nassau";
+import { computeNassau, moneySummary, nassauSummary, playOrder } from "../../lib/nassau";
 import { withUnsent } from "../../lib/quickScorecard";
 import { quickMatchLink } from "../../lib/quickLinks";
 import { clearCurrentMatch, forgetMatch, rememberMatch, saveCurrentMatch } from "../../lib/quickStore";
 import { SIDE_COLOR } from "../match/sideColor";
-import { FONT_DISPLAY, THEME, styles } from "../../theme";
+import { THEME, styles } from "../../theme";
 
 const POLL_MS = 6000;
-const EXPIRES_MS = 3 * 24 * 60 * 60 * 1000;
 
 const compute = (m) => computeNassau({ config: m.config, players: m.players, presses: m.presses || [] }, { scores: m.scores || {}, STROKE_INDEX, PARS });
 
@@ -30,185 +27,87 @@ function firstHole(m) {
 
 const sideColor = (side) => SIDE_COLOR[side];
 
-function Board({ result, match, onPress, onCancelPress, pressMsg }) {
-  const strokesTotal = (idx) => result.strokes.reduce((n, s) => n + (s[idx] || 0), 0);
-  const gets = match.players
-    .map((p, idx) => ({ name: p.name, n: strokesTotal(idx), side: p.side }))
-    .filter((p) => p.n !== 0 && match.config.handicapMode !== "gross");
+// The bets, one line each: what it is on the left, where it stands on the right.
+const line = { display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", padding: "10px 0", borderTop: `1px solid ${THEME.border}` };
+const worth = { fontWeight: 500, color: THEME.textMuted };
+
+function Board({ result, onPress, onCancelPress, pressMsg }) {
   return (
     <div style={styles.card}>
-      <div style={{ ...styles.cardTitle, fontSize: 20 }}>
-        <span style={{ color: sideColor("a") }}>{result.nameA}</span>
-        <span style={{ color: THEME.textFaint, fontSize: 14 }}> v </span>
-        <span style={{ color: sideColor("b") }}>{result.nameB}</span>
-      </div>
-      <div style={{ marginTop: 6, fontSize: 24, fontWeight: 700, fontFamily: FONT_DISPLAY }}>{nassauSummary(result)}</div>
-      <div data-testid="tally-note" style={{ fontSize: 12, color: THEME.textMuted }}>{tallyNote(result)}</div>
-      {result.money && (
-        <div data-testid="money" style={{ marginTop: 4, fontSize: 17, fontWeight: 800, color: result.money.now > 0 ? sideColor("a") : result.money.now < 0 ? sideColor("b") : THEME.text }}>
-          {moneySummary(result)}
+      <div style={{ ...styles.cardTitle, marginBottom: 8 }}>Bets</div>
+      {result.bets.map((bet) => (
+        <div key={bet.id} data-testid={`row-${bet.id}`}>
+          <div style={{ ...line, paddingLeft: bet.depth * 16 }}>
+            <div style={{ flex: "none", fontWeight: bet.isPress ? 500 : 800, fontSize: bet.isPress ? 14 : undefined }}>
+              {bet.isPress ? `Press from ${bet.from}` : bet.label}
+              {bet.value > 0 && <span style={worth}> · ${bet.value}</span>}
+            </div>
+            <div style={{ fontWeight: 700, color: bet.leader ? sideColor(bet.leader) : THEME.textMuted, textAlign: "right" }} data-testid={`bet-${bet.id}`}>
+              {bet.text}
+            </div>
+          </div>
+          {(bet.canPress || bet.removable) && (
+            <div style={{ display: "flex", justifyContent: "flex-end", paddingBottom: 10 }}>
+              {bet.canPress && (
+                <button
+                  type="button"
+                  style={{ ...styles.smallBtn, minHeight: 44 }}
+                  aria-label={`${bet.canPress.by === "a" ? result.nameA : result.nameB} press ${bet.label} from hole ${bet.canPress.from}`}
+                  onClick={() => onPress(bet)}
+                >
+                  {bet.canPress.by === "a" ? result.nameA : result.nameB}: Press from hole {bet.canPress.from}
+                </button>
+              )}
+              {bet.removable && (
+                <button type="button" style={{ ...styles.smallBtn, minHeight: 44, color: THEME.textMuted }} onClick={() => onCancelPress(bet)}>
+                  Cancel this press
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+      {result.birdies && (
+        <div data-testid="row-birdies" style={line}>
+          <div style={{ flex: "none", fontWeight: 800 }}>
+            Birdies
+            {result.birdies.value > 0 && <span style={worth}> · ${result.birdies.value}{result.birdies.each ? " each" : ""}</span>}
+          </div>
+          <div style={{ fontWeight: 700, color: result.birdies.leader ? sideColor(result.birdies.leader) : THEME.textMuted, textAlign: "right" }} data-testid="bet-birdies">
+            {result.birdies.text}
+          </div>
         </div>
       )}
-
-      <div style={{ display: "grid", gap: 12, marginTop: 14 }}>
-        {result.bets.map((bet) => {
-          const color = bet.leader ? sideColor(bet.leader) : THEME.text;
-          const presserName = bet.by === "a" ? result.nameA : result.nameB;
-          return (
-            <div
-              key={bet.id}
-              data-testid={`row-${bet.id}`}
-              style={{
-                paddingTop: 10,
-                borderTop: `1px solid ${THEME.border}`,
-                marginLeft: bet.depth * 14,
-                paddingLeft: bet.isPress ? 10 : 0,
-                borderLeft: bet.isPress ? `3px solid ${sideColor(bet.by)}` : undefined,
-              }}
-            >
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-                <div style={{ fontWeight: 800, fontSize: bet.isPress ? 14 : undefined }}>
-                  {bet.label}
-                  {bet.value > 0 && <span style={{ fontWeight: 600, color: THEME.textMuted }}> · ${bet.value}</span>}
-                </div>
-                <div style={{ fontWeight: 700, color, textAlign: "right" }} data-testid={`bet-${bet.id}`}>
-                  {bet.text}
-                </div>
-              </div>
-              {bet.isPress && (
-                <div style={{ fontSize: 12, color: THEME.textMuted }}>{bet.auto ? `Auto-press: ${presserName} went 2 down` : `Pressed by ${presserName}`}</div>
-              )}
-              <div style={{ display: "flex", gap: 3, marginTop: 8 }} aria-hidden="true">
-                {bet.order.map((h, i) => {
-                  const seen = bet.holes[i];
-                  return (
-                    <div
-                      key={h}
-                      title={`Hole ${h}`}
-                      style={{
-                        flex: "1 1 0",
-                        height: 10,
-                        borderRadius: 3,
-                        background: !seen ? "transparent" : seen.result === "a" ? sideColor("a") : seen.result === "b" ? sideColor("b") : THEME.textFaint,
-                        border: seen ? "none" : `1px solid ${THEME.border}`,
-                      }}
-                    />
-                  );
-                })}
-              </div>
-              {(bet.canPress || bet.removable) && (
-                <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                  {bet.canPress && (
-                    <button
-                      type="button"
-                      style={{ ...styles.smallBtn, minHeight: 44 }}
-                      aria-label={`${bet.canPress.by === "a" ? result.nameA : result.nameB} press ${bet.label} from hole ${bet.canPress.from}`}
-                      onClick={() => onPress(bet)}
-                    >
-                      {bet.canPress.by === "a" ? result.nameA : result.nameB}: Press from hole {bet.canPress.from}
-                    </button>
-                  )}
-                  {bet.removable && (
-                    <button type="button" style={{ ...styles.smallBtn, minHeight: 44, color: THEME.textMuted }} onClick={() => onCancelPress(bet)}>
-                      Cancel this press
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          );
-        })}
-        {result.birdies && (
-          <div data-testid="row-birdies" style={{ paddingTop: 10, borderTop: `1px solid ${THEME.border}` }}>
-            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "baseline", flexWrap: "wrap" }}>
-              <div style={{ fontWeight: 800 }}>
-                Birdies (gross)
-                {result.birdies.value > 0 && <span style={{ fontWeight: 600, color: THEME.textMuted }}> · ${result.birdies.value}{result.birdies.each ? " each" : ""}</span>}
-              </div>
-              <div style={{ fontWeight: 700, color: result.birdies.leader ? sideColor(result.birdies.leader) : THEME.text, textAlign: "right" }} data-testid="bet-birdies">
-                {result.birdies.text}
-              </div>
-            </div>
-            {result.birdies.made.map((m) => (
-              <div key={m.index} style={{ fontSize: 12, color: THEME.textMuted, marginTop: 4 }}>
-                <b style={{ color: sideColor(m.side) }}>{m.name}</b>: hole{m.holes.length === 1 ? "" : "s"} {m.holes.join(", ")}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
 
       {pressMsg && (
         <div role="alert" style={{ marginTop: 10, padding: 10, borderRadius: 12, background: "rgba(153,75,62,0.12)", border: "1px solid rgba(153,75,62,0.4)", fontSize: 13 }}>
           {pressMsg}
         </div>
       )}
-
-      {gets.length > 0 && (
-        <div style={{ ...styles.helpText, marginTop: 12 }}>
-          Strokes: {gets.map((p) => `${p.name} ${p.n > 0 ? `gets ${p.n}` : `gives back ${-p.n}`}`).join(" · ")}. They fall on the hardest holes first.
-        </div>
-      )}
     </div>
   );
 }
 
-function SharePanel({ match, id, onHome }) {
+function ShareButtons({ id }) {
   const link = quickMatchLink(window.location.origin, id);
   const [copied, setCopied] = useState(false);
-  const expires = new Date(new Date(match.created_at).getTime() + EXPIRES_MS);
   const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  // if the phone won't let us copy, show the link so it can be copied by hand
+  const byHand = () => void window.prompt("Copy this link", link);
+  const copy = () => {
+    if (!navigator.clipboard) return byHand();
+    navigator.clipboard.writeText(link).then(() => setCopied(true), byHand);
+  };
   return (
-    <div style={styles.card}>
-      <div style={styles.cardTitle}>Share this match</div>
-      <div style={styles.helpText}>
-        Anyone with this link or QR code can watch and enter scores. Nobody can find the match any other way. It deletes itself on{" "}
-        {expires.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}.
-      </div>
-      <div style={{ display: "grid", justifyItems: "center", marginTop: 12 }}>
-        <QrSvg text={link} size={190} />
-      </div>
-      <div style={{ marginTop: 12, padding: 10, borderRadius: 12, border: `1px solid ${THEME.border}`, background: "rgba(22,35,29,0.05)", fontSize: 12, wordBreak: "break-all" }}>{link}</div>
-      <div style={{ display: "grid", gridTemplateColumns: canShare ? "1fr 1fr" : "1fr", gap: 8, marginTop: 10 }}>
-        <button
-          type="button"
-          style={{ ...styles.smallBtn, minHeight: 46 }}
-          onClick={() => {
-            Promise.resolve(navigator.clipboard?.writeText(link)).then(
-              () => setCopied(true),
-              () => setCopied(false)
-            );
-          }}
-        >
-          {copied ? "Copied ✅" : "Copy link"}
+    <div style={{ display: "grid", gridTemplateColumns: canShare ? "1fr 1fr" : "1fr", gap: 8, margin: "4px 0 8px" }}>
+      <button type="button" style={{ ...styles.bigBtn, background: THEME.surface, minHeight: 52 }} onClick={copy}>
+        {copied ? "Copied ✅" : "Copy link"}
+      </button>
+      {canShare && (
+        <button type="button" style={{ ...styles.bigBtn, background: THEME.surface, minHeight: 52 }} onClick={() => navigator.share({ title: "Quick Match", url: link }).catch(() => {})}>
+          Share
         </button>
-        {canShare && (
-          <button type="button" style={{ ...styles.smallBtn, minHeight: 46 }} onClick={() => navigator.share({ title: "Quick Match", url: link }).catch(() => {})}>
-            Share…
-          </button>
-        )}
-      </div>
-      <div style={{ display: "flex", gap: 8, marginTop: 14, flexWrap: "wrap" }}>
-        <button type="button" style={{ ...styles.smallBtn, minHeight: 46 }} onClick={onHome}>
-          ‹ New match
-        </button>
-        <button
-          type="button"
-          style={{ ...styles.dangerBtn, minHeight: 46 }}
-          onClick={async () => {
-            if (!window.confirm("Delete this match for everyone? This can't be undone.")) return;
-            try {
-              await deleteQuickMatch(id);
-              forgetMatch(id);
-              onHome();
-            } catch (e) {
-              window.alert(`Couldn't delete it: ${e.message}`);
-            }
-          }}
-        >
-          Delete this match
-        </button>
-      </div>
+      )}
     </div>
   );
 }
@@ -308,7 +207,7 @@ export function QuickMatchGame({ id, onHome, scoring, listen }) {
     return (
       <div style={styles.card}>
         <div style={styles.cardTitle}>Match not found</div>
-        <div style={styles.helpText}>This match doesn't exist any more. Matches delete themselves after 3 days, and anyone can delete one from its share panel.</div>
+        <div style={styles.helpText}>This match doesn't exist any more. Matches delete themselves after 3 days.</div>
         <button
           type="button"
           style={{ ...styles.bigBtn, marginTop: 12, width: "100%" }}
@@ -340,19 +239,19 @@ export function QuickMatchGame({ id, onHome, scoring, listen }) {
       {pressSetup && <QuickSetupNotice which={pressSetup} />}
       <div style={{ ...styles.card, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <div data-testid="summary" style={{ minWidth: 0, fontSize: 14, overflowWrap: "anywhere" }}>
+          <span style={{ color: THEME.textMuted }}>Bets </span>
           <b>{nassauSummary(result)}</b>
           {result.money ? <div style={{ fontSize: 12, color: THEME.textMuted }}>{moneySummary(result)}</div> : null}
         </div>
         <button type="button" style={{ ...styles.smallBtn, flex: "none", minHeight: 44 }} onClick={() => void betsRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>
-          Bets ↓
+          Details ↓
         </button>
       </div>
       <QuickScoring id={id} match={shown} result={result} scoring={scoring} startOn={firstHole(shown)} />
       <div ref={betsRef} style={{ scrollMarginTop: 8 }}>
-        <Board result={result} match={match} onPress={pressBet} onCancelPress={cancelPress} pressMsg={pressMsg} />
+        <Board result={result} onPress={pressBet} onCancelPress={cancelPress} pressMsg={pressMsg} />
       </div>
-      <QuickScorecard match={shown} result={result} />
-      <SharePanel match={match} id={id} onHome={onHome} />
+      <ShareButtons id={id} />
     </>
   );
 }
