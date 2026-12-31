@@ -6,29 +6,35 @@
  * the phone and go up the moment the connection is back.
  */
 const PENDING_SCORES_KEY = "ginv_pending_scores_v1";
-
-let pendingScoresFallback = [];
+const QUICK_PENDING_KEY = "ginv_quick_pending_v1"; // Quick Match's own queue, never mixed with the tournament's
 
 export const pendingKey = (s) => `${s.player_id}|${s.hole}|${s.round_id}`;
 
-export function readPendingScores() {
-  try {
-    const v = JSON.parse(localStorage.getItem(PENDING_SCORES_KEY) || "[]");
-    return Array.isArray(v) ? v : pendingScoresFallback;
-  } catch {
-    return pendingScoresFallback;
-  }
+function scoreStore(key) {
+  let fallback = []; // blocked storage: still held until the page reloads
+  return {
+    read() {
+      try {
+        const v = JSON.parse(localStorage.getItem(key) || "[]");
+        return Array.isArray(v) && (v.length || !fallback.length) ? v : fallback;
+      } catch {
+        return fallback;
+      }
+    },
+    write(list) {
+      try {
+        if (list.length) localStorage.setItem(key, JSON.stringify(list));
+        else localStorage.removeItem(key);
+        fallback = [];
+      } catch {
+        fallback = list; // private window / blocked storage
+      }
+    },
+  };
 }
 
-export function writePendingScores(list) {
-  pendingScoresFallback = list; // blocked storage: still held until the page reloads
-  try {
-    if (list.length) localStorage.setItem(PENDING_SCORES_KEY, JSON.stringify(list));
-    else localStorage.removeItem(PENDING_SCORES_KEY);
-  } catch {
-    /* private window / blocked storage */
-  }
-}
+export const { read: readPendingScores, write: writePendingScores } = scoreStore(PENDING_SCORES_KEY);
+export const { read: readQuickPending, write: writeQuickPending } = scoreStore(QUICK_PENDING_KEY);
 
 // ---------------------------------------------------------------- what is in the queue (pure; tested in tests/pendingScores.test.mjs)
 // Each item is { player_id, hole, round_id, score, dueAt }. A null score means "remove it". `dueAt` is when it may be sent:

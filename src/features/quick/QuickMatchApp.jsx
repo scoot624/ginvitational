@@ -2,17 +2,27 @@
 // It has its own page ("/?quick" for the start screen, "/?qm=<match id>" for a match) and does not load or show any
 // tournament data, so a Tuesday match never appears on the Ginvitational leaderboard or Broadcast.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { PLAY_TODAY_DEFAULTS, loadCachedPlayToday, readPlayToday, saveCachedPlayToday, saveHomeView } from "../../lib/homeViews";
 import { supabase } from "../../lib/supabase";
 import { QuickMatchGame } from "./QuickMatchGame";
 import { NewQuickMatch } from "./NewQuickMatch";
+import { sendQuickScores } from "./sendQuickScores";
+import { readQuickPending, writeQuickPending } from "../scoring/pendingScores";
+import { useScoreQueue } from "../../hooks/useScoreQueue";
 import { matchIdFromSearch } from "../../lib/quickLinks";
 import { clearCurrentMatch } from "../../lib/quickStore";
 import { THEME, styles } from "../../theme";
 
 export default function QuickMatchApp() {
   const [matchId, setMatchId] = useState(() => matchIdFromSearch(window.location.search));
+
+  // Scores tapped on this phone. Kept here, not in the match, so they still go up after leaving it.
+  const onSaved = useRef(null); // the open match, which shows what the database answered
+  const listen = useCallback((fn) => {
+    onSaved.current = fn;
+  }, []);
+  const scoring = useScoreQueue({ read: readQuickPending, write: writeQuickPending, send: (items) => sendQuickScores(items, (id, scores) => onSaved.current?.(id, scores)) });
 
   // Only the Play Today wording is asked for; no tournament data is loaded here.
   const [playToday, setPlayToday] = useState(() => readPlayToday(loadCachedPlayToday()));
@@ -70,7 +80,7 @@ export default function QuickMatchApp() {
           </a>
         </div>
 
-        {matchId ? <QuickMatchGame id={matchId} onHome={home} /> : <NewQuickMatch onStarted={open} onOpen={open} />}
+        {matchId ? <QuickMatchGame key={matchId} id={matchId} onHome={home} scoring={scoring} listen={listen} /> : <NewQuickMatch onStarted={open} onOpen={open} />}
 
         <div style={{ textAlign: "center", fontSize: 12, color: THEME.chromeTextMuted, padding: "4px 0 12px" }}>
           Matches are private to their link and delete themselves after 3 days.

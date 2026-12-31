@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.jsx'
 import QuickMatchApp from './features/quick/QuickMatchApp.jsx'
+import { flushQuickScores } from './features/quick/sendQuickScores.js'
 import { isQuickMatchSearch } from './lib/quickLinks.js'
 import { loadCurrentMatch } from './lib/quickStore.js'
 import { supabase } from './lib/supabase.js'
@@ -18,6 +19,12 @@ if (window.location.pathname === '/' && !window.location.search) {
 // Quick Match (an everyday match, "/?quick" or "/?qm=<id>") is its own page: it never loads the tournament's data.
 const isQuick = isQuickMatchSearch(window.location.search)
 const Root = isQuick ? QuickMatchApp : App
+
+// A Quick Match score tapped just before leaving for the tournament side still goes up.
+if (!isQuick) {
+  flushQuickScores()
+  window.addEventListener('online', flushQuickScores)
+}
 
 // Counts this phone once a day for Admin > App Use (also when the app was left open overnight). Not while developing.
 if (import.meta.env.PROD) {

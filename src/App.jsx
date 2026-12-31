@@ -8,14 +8,14 @@ import { LeaderboardScreen } from "./features/leaderboard/LeaderboardScreen";
 import { PrintTwoUpScorecards } from "./features/print/PrintCards";
 import { CodeScreen } from "./features/scoring/CodeScreen";
 import { EnterScoresScreen } from "./features/scoring/EnterScoresScreen";
-import { isDue, pendingKey, queueScores, readPendingScores, releaseScores, unqueueScores, writePendingScores } from "./features/scoring/pendingScores";
+import { pendingKey, readPendingScores, writePendingScores } from "./features/scoring/pendingScores";
 import { TvMode } from "./features/tv/TvMode";
 import { EventDataContext } from "./hooks/eventDataContext";
 import { useEventData } from "./hooks/useEventData";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { DEFAULT_TAGLINE } from "./lib/branding";
 import { loadHomeView, saveHomeView } from "./lib/homeViews";
-import { UNDO_MS } from "./lib/scoreEntry";
+import { useScoreQueue } from "./hooks/useScoreQueue";
 import { SWING_WINDOW_MS, computeBroadcastEvents, planPosts, safeDedupeKey } from "./lib/broadcastEngine";
 import { ADMIN_PIN, ROUND_OVERALL } from "./lib/config";
 import { PARS, STROKE_INDEX, netScoreForHole } from "./lib/course";
@@ -136,11 +136,7 @@ export default function App() {
   // Enter Scores: the hole on screen
   const [hole, setHole] = useState(1);
   // Scores saved on this phone that have not reached the database yet.
-  const [pendingScores, setPendingScores] = useState(() => readPendingScores());
-  const [pendingErr, setPendingErr] = useState("");
-  const [stuckCount, setStuckCount] = useState(0); // scores that should have gone up by now and haven't
-  const uploadingRef = useRef(false);
-  const uploadAgainRef = useRef(false);
+  const scoreQueue = useScoreQueue({ read: readPendingScores, write: writePendingScores, send: sendScores });
 
   // Foursomes sanity-check list is collapsed by default — after an import,
   // most visits to Admin don't need every player re-scanned every time.
@@ -569,47 +565,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scores, players, broadcastLoaded, lastLoadAt, drinksView, rounds, drinking.enabled]);
 
-  // Unsent scores: retry every 10 seconds, the moment the phone comes back online, and on load.
-  const hasPendingScores = pendingScores.length > 0;
-  useEffect(() => {
-    if (!hasPendingScores) return;
-    const retry = () => {
-      // an upload that just hangs (one bar of signal) never fails, so also notice scores that are simply late
-      setStuckCount(readPendingScores().filter((q) => isDue(q, Date.now() - 5000)).length);
-      uploadPendingScores();
-    };
-    const id = setInterval(retry, 10_000);
-    window.addEventListener("online", uploadPendingScores);
-    uploadPendingScores();
-    return () => {
-      clearInterval(id);
-      window.removeEventListener("online", uploadPendingScores);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasPendingScores]);
-
-  // A tapped score is sent once it can no longer be undone.
-  useEffect(() => {
-    const now = Date.now();
-    const next = Math.min(...pendingScores.filter((q) => !isDue(q, now)).map((q) => q.dueAt));
-    if (!Number.isFinite(next)) return;
-    const id = setTimeout(uploadPendingScores, next - now + 20);
-    return () => clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingScores]);
-
-  // Leaving the page (screen off, another app): don't wait, or the score would sit on a sleeping phone.
-  useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState !== "hidden" || readPendingScores().length === 0) return;
-      keepPending(releaseScores(readPendingScores(), Date.now()));
-      uploadPendingScores();
-    };
-    document.addEventListener("visibilitychange", onHidden);
-    return () => document.removeEventListener("visibilitychange", onHidden);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Hole-in-one popup: the newest ace from the last 10 minutes this phone hasn't dismissed yet.
   useEffect(() => {
     if (acePopup) return;
@@ -832,7 +787,7 @@ export default function App() {
   }
 
   function getExistingScore(pid, holeNum, roundId) {
-    const queued = pendingScores.find(
+    const queued = scoreQueue.queue.find(
       (q) => q.player_id === pid && q.hole === holeNum && (roundId == null || q.round_id === roundId)
     );
     if (queued) return queued.score;
@@ -929,83 +884,38 @@ export default function App() {
     setActiveFoursome(f);
   }
 
-  function keepPending(list) {
-    writePendingScores(list); // the phone first, so nothing can be lost
-    setPendingScores(list);
-  }
-
   // Throw away scores still waiting to upload on this phone (for one round, or all), e.g. after they are deleted in Admin.
   function discardUnsentScores(roundId = null) {
-    const keep = roundId ? readPendingScores().filter((q) => q.round_id !== roundId) : [];
-    keepPending(keep);
-    setPendingErr("");
-    setStuckCount(0);
+    scoreQueue.discard((q) => roundId != null && q.round_id !== roundId);
   }
 
-  // Sends every waiting score that is due. Anything the database refuses (offline, error) stays queued
-  // and is shown in the banner; the rest is removed once it is safely uploaded.
-  async function uploadPendingScores() {
-    if (uploadingRef.current) {
-      uploadAgainRef.current = true; // something new was queued mid-upload: go round again
-      return;
+  // Sends scores to the database, then reloads them (see useScoreQueue).
+  async function sendScores(items) {
+    const failed = new Set();
+    let problem = "";
+    for (const item of items) {
+      const row = { player_id: item.player_id, hole: item.hole, round_id: item.round_id };
+      const { error } =
+        item.score == null
+          ? await supabase.from("scores").delete().match(row) // an undone first score
+          : await supabase.from("scores").upsert({ ...row, score: item.score }, { onConflict: "player_id,hole,round_id" });
+      if (error) {
+        failed.add(pendingKey(item));
+        problem = errToText(error);
+      }
     }
-    uploadingRef.current = true;
-    try {
-      do {
-        uploadAgainRef.current = false;
-        const queue = readPendingScores().filter((q) => isDue(q, Date.now()));
-        if (queue.length === 0) break;
-        const failed = new Set();
-        let lastError = "";
-        for (const item of queue) {
-          const row = { player_id: item.player_id, hole: item.hole, round_id: item.round_id };
-          const { error } =
-            item.score == null
-              ? await supabase.from("scores").delete().match(row) // an undone first score
-              : await supabase.from("scores").upsert({ ...row, score: item.score }, { onConflict: "player_id,hole,round_id" });
-          if (error) {
-            failed.add(pendingKey(item));
-            lastError = errToText(error);
-          }
-        }
-        const sent = new Map(queue.filter((q) => !failed.has(pendingKey(q))).map((q) => [pendingKey(q), q.score]));
-        // Reload before dropping them from the queue, or a saved score would blink off the card. If the reload fails they
-        // stay queued and are sent again, which changes nothing.
-        if (sent.size > 0) {
-          const loaded = await loadScores();
-          if (!loaded.ok) {
-            sent.clear();
-            lastError = lastError || loaded.error;
-          }
-        }
-        // Keep what failed, plus anything queued while this upload was running.
-        const remaining = readPendingScores().filter((c) => !(sent.has(pendingKey(c)) && sent.get(pendingKey(c)) === c.score));
-        keepPending(remaining);
-        setPendingErr(lastError);
-        setStuckCount(lastError ? remaining.filter((q) => isDue(q, Date.now())).length : 0);
-      } while (uploadAgainRef.current);
-    } finally {
-      uploadingRef.current = false;
+    if (failed.size < items.length) {
+      const loaded = await loadScores();
+      // Not reloaded: keep them all, so they don't blink off the card. Sending them again changes nothing.
+      if (!loaded.ok) return { failed: new Set(items.map(pendingKey)), error: problem || loaded.error };
     }
+    return { failed, error: problem };
   }
 
-  // Enter Scores: one tap. entries: [{ player_id, hole, score }]. Returns what undoScores needs to take it back.
+  // Enter Scores: one tap. entries: [{ player_id, hole, score }]. Returns what undoing it needs.
   function saveScores(entries) {
-    const queue = readPendingScores();
     const rows = entries.map((e) => ({ ...e, round_id: activeFoursome.round_id }));
-    const keys = new Set(rows.map(pendingKey));
-    const taken = {
-      before: rows.map((r) => ({ ...r, score: getExistingScore(r.player_id, r.hole, r.round_id) })),
-      queued: queue.filter((q) => keys.has(pendingKey(q))),
-    };
-    keepPending(queueScores(queue, rows, { now: Date.now(), holdMs: UNDO_MS }));
-    uploadPendingScores(); // the score before this one can go now
-    return taken;
-  }
-
-  function undoScores(taken) {
-    keepPending(unqueueScores(readPendingScores(), taken, Date.now()));
-    uploadPendingScores();
+    return scoreQueue.save(rows, (r) => getExistingScore(r.player_id, r.hole, r.round_id));
   }
 
   return (
@@ -1101,7 +1011,7 @@ export default function App() {
           </header>
         )}
 
-        {stuckCount + drinkLog.pendingCount > 0 && (
+        {scoreQueue.stuckCount + drinkLog.pendingCount > 0 && (
           <div
             role="status"
             style={{
@@ -1118,7 +1028,7 @@ export default function App() {
             <div style={{ minWidth: 0, fontSize: 14 }}>
               <b>
                 {[
-                  stuckCount ? `${stuckCount} score${stuckCount === 1 ? "" : "s"}` : null,
+                  scoreQueue.stuckCount ? `${scoreQueue.stuckCount} score${scoreQueue.stuckCount === 1 ? "" : "s"}` : null,
                   drinkLog.pendingCount ? `${drinkLog.pendingCount} drink change${drinkLog.pendingCount === 1 ? "" : "s"}` : null,
                 ]
                   .filter(Boolean)
@@ -1126,14 +1036,14 @@ export default function App() {
                 saved on this phone
               </b>{" "}
               — waiting to upload. Keep this page open; it keeps trying.
-              {pendingErr || drinkLog.error ? (
-                <div style={{ fontSize: 12, color: THEME.textMuted, marginTop: 4 }}>{pendingErr || drinkLog.error}</div>
+              {scoreQueue.error || drinkLog.error ? (
+                <div style={{ fontSize: 12, color: THEME.textMuted, marginTop: 4 }}>{scoreQueue.error || drinkLog.error}</div>
               ) : null}
             </div>
             <button
               style={{ ...styles.smallBtn, minHeight: 44 }}
               onClick={() => {
-                uploadPendingScores();
+                scoreQueue.upload();
                 drinkLog.uploadPendingDrinks();
               }}
             >
@@ -1149,7 +1059,7 @@ export default function App() {
         {tab === "leaderboard" && <LeaderboardScreen selectedRoundId={selectedRoundId} setSelectedRoundId={setSelectedRoundId} gameResults={gameResults} selectedGameId={selectedGameId} setSelectedGameId={setSelectedGameId} unlockGameBoard={unlockGameBoard} matchEntriesByGame={matchEntriesByGame} scorecardPlayerId={scorecardPlayerId} setScorecardPlayerId={setScorecardPlayerId} scorecardPlayer={scorecardPlayer} />}
 
         {/* ENTER SCORES */}
-        {tab === "enter" && activeFoursome && <EnterScoresScreen key={activeFoursome.id} activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursomeSaved} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} setHole={setHole} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} scoreOf={(pid, h) => getExistingScore(pid, h, activeFoursome.round_id)} saveScores={saveScores} undoScores={undoScores} />}
+        {tab === "enter" && activeFoursome && <EnterScoresScreen key={activeFoursome.id} activeFoursome={activeFoursome} setActiveFoursome={setActiveFoursomeSaved} setActivePlayers={setActivePlayers} setEntryCode={setEntryCode} setTab={setTab} hole={hole} setHole={setHole} holeEntryGroups={holeEntryGroups} activePlayers={activePlayers} scoreOf={(pid, h) => getExistingScore(pid, h, activeFoursome.round_id)} saveScores={saveScores} undoScores={scoreQueue.undo} />}
 
     {/* ADMIN */}
     {tab === "admin" && <AdminScreen adminOn={adminOn} adminPin={adminPin} setAdminPin={setAdminPin} enterAdmin={enterAdmin} setAdminOn={setAdminOnSaved} setTab={setTab} printGame={printGame} setPrintGameId={setPrintGameId} logoSrc={logoSrc} setPrintAllOn={setPrintAllOn} printQr={printQr} setPrintQr={setPrintQr} phoneSetupOn={phoneSetupOn} eventName={eventName} setPhoneSetupOn={setPhoneSetupOn} isWide={isWide} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} tagline={tagline} customLogo={customLogo} setMultiRoundEnabled={setMultiRoundEnabled} setRoundActive={setRoundActive} newRoundLabel={newRoundLabel} setNewRoundLabel={setNewRoundLabel} createRound={createRound} roundsMsg={roundsMsg} deleteGame={deleteGame} deleteRound={deleteRound} discardUnsentScores={discardUnsentScores} />}

@@ -5,15 +5,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { QrSvg } from "./QrSvg";
 import { QuickScorecard } from "./QuickScorecard";
+import { QuickScoring } from "./QuickScoring";
 import { QuickSetupNotice } from "./QuickSetupNotice";
-import { addQuickPress, deleteQuickMatch, loadQuickMatch, removeQuickPress, saveQuickHole } from "./quickApi";
-import { StrokeDots } from "../../components/StrokeMarks";
-import { useSwipe } from "../../hooks/useSwipe";
-import { PARS, QUICK_MATCH_18TH, STROKE_INDEX } from "../../lib/course";
-import { hcpLabel } from "../../lib/golf";
+import { addQuickPress, deleteQuickMatch, loadQuickMatch, removeQuickPress } from "./quickApi";
+import { PARS, STROKE_INDEX } from "../../lib/course";
 import { computeNassau, moneySummary, nassauSummary, playOrder, tallyNote } from "../../lib/nassau";
+import { withUnsent } from "../../lib/quickScorecard";
 import { quickMatchLink } from "../../lib/quickLinks";
-import { clearCurrentMatch, forgetMatch, loadQuickDraft, rememberMatch, saveCurrentMatch, saveQuickDraft } from "../../lib/quickStore";
+import { clearCurrentMatch, forgetMatch, rememberMatch, saveCurrentMatch } from "../../lib/quickStore";
 import { SIDE_COLOR } from "../match/sideColor";
 import { FONT_DISPLAY, THEME, styles } from "../../theme";
 
@@ -154,234 +153,6 @@ function Board({ result, match, onPress, onCancelPress, pressMsg }) {
   );
 }
 
-function HoleNav({ result, hole, setHole }) {
-  const rows = [
-    [1, 2, 3, 4, 5, 6, 7, 8, 9],
-    [10, 11, 12, 13, 14, 15, 16, 17, 18],
-  ];
-  return (
-    <div style={{ display: "grid", gap: 4 }}>
-      {rows.map((row, r) => (
-        <div key={r} style={{ display: "grid", gridTemplateColumns: "repeat(9, 1fr)", gap: 4 }}>
-          {row.map((h) => {
-            const res = result.holes[h - 1];
-            const on = h === hole;
-            return (
-              <button
-                key={h}
-                type="button"
-                aria-label={`Hole ${h}`}
-                aria-pressed={on}
-                onClick={() => setHole(h)}
-                style={{
-                  minHeight: 40,
-                  padding: 0,
-                  borderRadius: 10,
-                  cursor: "pointer",
-                  fontWeight: 800,
-                  fontSize: 14,
-                  color: THEME.text,
-                  background: on ? THEME.btnStrong : "rgba(22,35,29,0.05)",
-                  borderTop: on ? `2px solid ${THEME.accent}` : `1px solid ${THEME.border}`,
-                  borderLeft: on ? `2px solid ${THEME.accent}` : `1px solid ${THEME.border}`,
-                  borderRight: on ? `2px solid ${THEME.accent}` : `1px solid ${THEME.border}`,
-                  borderBottom: res
-                    ? `4px solid ${res.result === "a" ? sideColor("a") : res.result === "b" ? sideColor("b") : THEME.textFaint}`
-                    : on
-                    ? `2px solid ${THEME.accent}`
-                    : `1px solid ${THEME.border}`,
-                }}
-              >
-                {h}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
-}
-
-function ScoreEntry({ match, result, hole, setHole, onSaved, id, setPoll }) {
-  const [drafts, setDrafts] = useState(() => loadQuickDraft(id)); // hole -> { playerIndex: "4" } typed but not saved
-  useEffect(() => saveQuickDraft(id, drafts), [id, drafts]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [note, setNote] = useState("");
-
-  const par = PARS[hole - 1];
-  const si = STROKE_INDEX[hole - 1];
-  const draft = drafts[hole] || {};
-  const serverScore = (idx) => (match.scores?.[String(idx)] || {})[String(hole)];
-  const valueOf = (idx) => (draft[idx] !== undefined ? draft[idx] : serverScore(idx) != null ? String(serverScore(idx)) : "");
-  const dirty = Object.keys(draft).length > 0;
-  const setValue = (idx, v) => {
-    setNote("");
-    setDrafts((d) => ({ ...d, [hole]: { ...(d[hole] || {}), [idx]: v } }));
-  };
-
-  const res = result.holes[hole - 1];
-  const holeLine = res
-    ? res.result === "h"
-      ? `Hole ${hole} halved`
-      : `${res.result === "a" ? result.nameA : result.nameB} wins hole ${hole} (net ${res.a} v ${res.b})`
-    : "";
-
-  const unsaved = Object.keys(drafts).filter((h) => Number(h) !== hole && Object.keys(drafts[h] || {}).length > 0);
-
-  // Saves this hole, then shows `target` (or, with no target, the next hole still to score).
-  // Moving on never waits for a signal: if the save fails the scores stay on the phone and the hole is listed as not saved.
-  const save = async (target = null) => {
-    setError("");
-    const payload = {};
-    for (const [idx, raw] of Object.entries(draft)) {
-      const t = String(raw).trim();
-      if (t === "") payload[idx] = null;
-      else if (/^\d{1,2}$/.test(t) && +t >= 1 && +t <= 30) payload[idx] = +t;
-      else {
-        setError(`"${raw}" isn't a score. Use a whole number from 1 to 30.`);
-        return;
-      }
-    }
-    setBusy(true);
-    setPoll(false);
-    try {
-      const scores = await saveQuickHole(id, hole, payload);
-      setDrafts((d) => {
-        const rest = { ...d };
-        delete rest[hole];
-        return rest;
-      });
-      onSaved(scores, hole, target);
-      setNote(`Hole ${hole} saved ✓`);
-    } catch (e) {
-      setNote("");
-      if (target == null) setError(`Couldn't save: ${e.message}. Your scores are still here, so tap Save again.`);
-      else setHole(target);
-    } finally {
-      setBusy(false);
-      setPoll(true);
-    }
-  };
-
-  const chips = [par - 1, par, par + 1, par + 2, par + 3].filter((n) => n >= 1);
-  const order = playOrder(match.config.startHole);
-  const at = order.indexOf(hole);
-  const goTo = (target) => {
-    if (busy || target == null || target === hole) return;
-    if (dirty) return save(target);
-    setError("");
-    setNote("");
-    setHole(target);
-  };
-  const swipe = useSwipe((dir) => goTo(order[at + (dir === "next" ? 1 : -1)]));
-
-  return (
-    <div style={styles.card}>
-      <div style={styles.cardHeaderRow}>
-        <div style={styles.cardTitle}>Enter scores</div>
-        <div style={{ fontSize: 13, color: THEME.textMuted }}>Swipe or tap to change holes</div>
-      </div>
-      <div style={{ marginTop: 10 }}>
-        <HoleNav result={result} hole={hole} setHole={goTo} />
-      </div>
-
-      <div {...swipe} data-testid="swipe-area" style={{ touchAction: "pan-y pinch-zoom" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 14 }}>
-        <button type="button" style={{ ...styles.smallBtn, minHeight: 44 }} disabled={at <= 0} onClick={() => goTo(order[at - 1])} aria-label="Previous hole">
-          ‹ Prev
-        </button>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontFamily: FONT_DISPLAY, fontSize: 22, fontWeight: 700 }}>
-            Hole {hole}
-            {hole === 18 ? ` (${QUICK_MATCH_18TH})` : ""}
-          </div>
-          <div style={{ fontSize: 12, color: THEME.textMuted }}>
-            Par {par} · Stroke index {si}
-          </div>
-        </div>
-        <button type="button" style={{ ...styles.smallBtn, minHeight: 44 }} disabled={at >= order.length - 1} onClick={() => goTo(order[at + 1])} aria-label="Next hole">
-          Next ›
-        </button>
-      </div>
-
-      <div style={{ display: "grid", gap: 12, marginTop: 12 }}>
-        {[...result.sideA, ...result.sideB].map((p) => {
-          const v = valueOf(p.index);
-          const n = result.strokes[hole - 1][p.index];
-          return (
-            <div key={p.index} style={{ padding: "10px 10px 10px 12px", borderRadius: 12, borderTop: `1px solid ${THEME.border}`, borderRight: `1px solid ${THEME.border}`, borderBottom: `1px solid ${THEME.border}`, borderLeft: `5px solid ${sideColor(match.players[p.index].side)}`, background: "rgba(22,35,29,0.025)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{p.name}</div>
-                  <div style={{ fontSize: 12, color: THEME.textMuted, display: "flex", gap: 6, alignItems: "center", minHeight: 16 }}>
-                    {match.config.handicapMode === "gross" ? "No handicaps" : `Handicap ${hcpLabel(p.handicap)}`} <StrokeDots n={n} size={7} />
-                  </div>
-                </div>
-                <input
-                  aria-label={`${p.name}'s score on hole ${hole}`}
-                  value={v}
-                  inputMode="numeric"
-                  autoComplete="off"
-                  maxLength={2}
-                  placeholder="–"
-                  onChange={(e) => setValue(p.index, e.target.value.replace(/\D/g, "").slice(0, 2))}
-                  style={{ ...styles.input, width: 64, textAlign: "center", fontSize: 24, fontWeight: 800, padding: "8px 4px" }}
-                />
-              </div>
-              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-                {chips.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    aria-pressed={v === String(c)}
-                    aria-label={`${p.name} scored ${c}`}
-                    onClick={() => setValue(p.index, v === String(c) ? "" : String(c))}
-                    style={{
-                      ...styles.smallBtn,
-                      flex: "1 1 0",
-                      minWidth: 44,
-                      minHeight: 44,
-                      padding: 0,
-                      background: v === String(c) ? THEME.btnStrong : "rgba(22,35,29,0.05)",
-                      border: `1px solid ${v === String(c) ? THEME.accent : THEME.border}`,
-                    }}
-                  >
-                    {c}
-                  </button>
-                ))}
-                <button type="button" aria-label={`Clear ${p.name}'s score`} title="Clear (picked up)" onClick={() => setValue(p.index, "")} style={{ ...styles.smallBtn, minHeight: 44, minWidth: 44, padding: 0, color: THEME.textMuted }}>
-                  ✕
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      </div>
-
-      {holeLine && <div style={{ marginTop: 10, fontSize: 13, fontWeight: 700 }}>{holeLine}</div>}
-      {error && (
-        <div role="alert" style={{ marginTop: 10, padding: 10, borderRadius: 12, background: "rgba(153,75,62,0.12)", border: "1px solid rgba(153,75,62,0.4)", fontSize: 13 }}>
-          {error}
-        </div>
-      )}
-      {unsaved.length > 0 && (
-        <div role="alert" style={{ marginTop: 10, padding: 10, borderRadius: 12, background: "rgba(153,75,62,0.12)", border: "1px solid rgba(153,75,62,0.4)", fontSize: 13 }}>
-          Not saved yet: hole{unsaved.length === 1 ? "" : "s"} {unsaved.join(", ")}. The scores are still on this phone. Go back to {unsaved.length === 1 ? "it" : "each one"} and tap Save.
-        </div>
-      )}
-      <button type="button" disabled={busy || !dirty} onClick={() => save()} style={{ ...styles.bigBtn, width: "100%", marginTop: 12, minHeight: 52, background: dirty ? THEME.btnStrong : THEME.btn, opacity: dirty ? 1 : 0.6 }}>
-        {busy ? "Saving…" : `Save hole ${hole}`}
-      </button>
-      <div style={{ ...styles.helpText, marginTop: 8, minHeight: 16 }}>
-        {note || "In four-ball, leave a partner blank if they picked up: the other partner's score counts."}
-      </div>
-    </div>
-  );
-}
-
 function SharePanel({ match, id, onHome }) {
   const link = quickMatchLink(window.location.origin, id);
   const [copied, setCopied] = useState(false);
@@ -442,18 +213,25 @@ function SharePanel({ match, id, onHome }) {
   );
 }
 
-export function QuickMatchGame({ id, onHome }) {
+export function QuickMatchGame({ id, onHome, scoring, listen }) {
   const [match, setMatch] = useState(null);
   const [state, setState] = useState("loading"); // loading | ready | gone | error | notSetUp
   const [loadError, setLoadError] = useState("");
-  const [hole, setHole] = useState(null);
-  const [polling, setPolling] = useState(true);
   const [pressSetup, setPressSetup] = useState(null); // which database change pressing by hand is waiting on
   const [pressMsg, setPressMsg] = useState("");
   const seq = useRef(0); // a poll that started before a save finished must not overwrite the saved scores
 
+  // Scores this phone just sent: show the database's answer, and ignore any poll that set off before it.
   useEffect(() => {
-    if (!polling) return undefined;
+    listen((matchId, scores) => {
+      if (matchId !== id) return;
+      seq.current++;
+      setMatch((m) => (m ? { ...m, scores } : m));
+    });
+    return () => listen(null);
+  }, [id, listen]);
+
+  useEffect(() => {
     let stop = false;
     const tick = async () => {
       const mine = ++seq.current;
@@ -469,8 +247,6 @@ export function QuickMatchGame({ id, onHome }) {
         setState("ready");
         setLoadError("");
         saveCurrentMatch(id);
-        const unsaved = Number(Object.keys(loadQuickDraft(id))[0]); // reopen on the hole with typed scores
-        setHole((h) => h ?? (unsaved || firstHole(m)));
         const r = compute(m);
         rememberMatch({ id, title: `${r.nameA} v ${r.nameB}` });
       } catch (e) {
@@ -493,9 +269,12 @@ export function QuickMatchGame({ id, onHome }) {
       clearInterval(t);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [id, polling]);
+  }, [id]);
 
-  const result = useMemo(() => (match ? compute(match) : null), [match]);
+  // What this phone shows: the match, with the scores it hasn't sent yet on top.
+  const shown = useMemo(() => (match ? { ...match, scores: withUnsent(match.scores, scoring.queue, id) } : null), [match, scoring.queue, id]);
+  const result = useMemo(() => (shown ? compute(shown) : null), [shown]);
+  const betsRef = useRef(null);
 
   // Pressing: a press is saved with the match and starts a new bet. Both ask first, and both take effect on every phone.
   const changePresses = async (action) => {
@@ -543,7 +322,7 @@ export function QuickMatchGame({ id, onHome }) {
       </div>
     );
   }
-  if (!match || !result || hole == null) {
+  if (!match || !result) {
     return (
       <div style={styles.card}>
         <div style={styles.helpText}>{loadError ? `Couldn't load the match: ${loadError}` : "Loading the match…"}</div>
@@ -559,23 +338,20 @@ export function QuickMatchGame({ id, onHome }) {
         </div>
       )}
       {pressSetup && <QuickSetupNotice which={pressSetup} />}
-      <Board result={result} match={match} onPress={pressBet} onCancelPress={cancelPress} pressMsg={pressMsg} />
-      <ScoreEntry
-        key={id}
-        match={match}
-        result={result}
-        hole={hole}
-        setHole={setHole}
-        id={id}
-        setPoll={setPolling}
-        onSaved={(scores, savedHole, target) => {
-          const next = { ...match, scores };
-          setMatch(next);
-          const r = compute(next);
-          setHole(target ?? r.nextHole ?? savedHole);
-        }}
-      />
-      <QuickScorecard match={match} result={result} />
+      <div style={{ ...styles.card, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+        <div data-testid="summary" style={{ minWidth: 0, fontSize: 14, overflowWrap: "anywhere" }}>
+          <b>{nassauSummary(result)}</b>
+          {result.money ? <div style={{ fontSize: 12, color: THEME.textMuted }}>{moneySummary(result)}</div> : null}
+        </div>
+        <button type="button" style={{ ...styles.smallBtn, flex: "none", minHeight: 44 }} onClick={() => void betsRef.current?.scrollIntoView({ block: "start", behavior: "smooth" })}>
+          Bets ↓
+        </button>
+      </div>
+      <QuickScoring id={id} match={shown} result={result} scoring={scoring} startOn={firstHole(shown)} />
+      <div ref={betsRef} style={{ scrollMarginTop: 8 }}>
+        <Board result={result} match={match} onPress={pressBet} onCancelPress={cancelPress} pressMsg={pressMsg} />
+      </div>
+      <QuickScorecard match={shown} result={result} />
       <SharePanel match={match} id={id} onHome={onHome} />
     </>
   );
