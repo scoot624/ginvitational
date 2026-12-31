@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildNewMatch, moneySummary, tallyNote, parseValue, computeNassau, nassauSummary, parseHandicap, playOrder, betHoles } from "../src/lib/nassau.js";
+import { buildNewMatch, moneySummary, parseValue, computeNassau, nassauSummary, parseHandicap, playOrder, betHoles } from "../src/lib/nassau.js";
 import { PARS, STROKE_INDEX } from "../src/lib/course.js";
 
 const single = (hA = 0, hB = 0, config = {}) => ({
@@ -545,9 +545,4 @@ test("new matches use the new rules", () => {
   assert.equal(c.pressOverall, false);
   assert.equal(c.birdieEach, true);
   assert.deepEqual(c.values, { birdies: 2 });
-});
-
-test("tallyNote says what the numbers at the top count", () => {
-  assert.equal(tallyNote(run(single(), {})), "");
-  assert.equal(tallyNote(run(single(0, 0, { presses: "auto", pressOverall: false }), holesFrom("sss"))), "Number of bets each side is winning, including 1 press");
 });

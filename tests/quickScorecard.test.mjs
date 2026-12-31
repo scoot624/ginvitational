@@ -1,12 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { holesHoldingUp, quickTotals, withUnsent } from "../src/lib/quickScorecard.js";
-import { PARS } from "../src/lib/course.js";
-
-test("adds up out, in, total and to par over the holes played", () => {
-  assert.deepEqual(quickTotals({ 1: 5, 9: 5, 10: 3 }, PARS), { out: 10, in: 3, total: 13, played: 3, toPar: 0 });
-  assert.deepEqual(quickTotals(undefined, PARS), { out: 0, in: 0, total: 0, played: 0, toPar: 0 });
-});
+import { holesHoldingUp, withUnsent } from "../src/lib/quickScorecard.js";
 
 test("unsent scores show on top of the match's own, and only for that match", () => {
   const scores = { 0: { 1: 4, 2: 5 }, 1: { 1: 5 } };

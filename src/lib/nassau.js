@@ -308,15 +308,6 @@ export function moneySummary(result) {
   return `${money.now > 0 ? nameA : nameB} up ${amount}${each} right now`;
 }
 
-/** What the "5 – 0" in nassauSummary is counting, or "" before anything has been played. */
-export function tallyNote(result) {
-  const { tally, pressCount } = result;
-  if (tally.a + tally.b + tally.square === 0) return "";
-  const presses = pressCount > 0 ? `, including ${pressCount} press${pressCount === 1 ? "" : "es"}` : "";
-  const square = tally.square > 0 ? `. ${tally.square} ${tally.final ? "halved" : "all square"}` : "";
-  return `Number of bets each side ${tally.final ? "won" : "is winning"}${presses}${square}`;
-}
-
 /** One line for the whole Nassau: "Scott J. 2 – 1 Dan R." with a "final" or "so far" label, or "Not started". */
 export function nassauSummary(result) {
   const { tally, nameA, nameB, bets } = result;
