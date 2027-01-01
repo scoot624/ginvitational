@@ -4,13 +4,13 @@
 
 import { StrokeDots, WithStrokes } from "../../components/StrokeMarks";
 import { useEventDataContext } from "../../hooks/eventDataContext";
-import { PARS, STROKE_INDEX } from "../../lib/course";
+import { STROKE_INDEX } from "../../lib/course";
 import { drinksOnHole } from "../../lib/drinks";
 import { formatToPar, hcpLabel, surname } from "../../lib/golf";
 import { THEME, styles } from "../../theme";
 
 export function TeamScorecardDetail({ row, roundId }) {
-  const { drinking, drinksView } = useEventDataContext();
+  const { drinking, drinksView, pars } = useEventDataContext();
   const detail = row.detailByHole || {};
   const marks = row.marksByHole || {};
   const members = row.members || [];
@@ -25,7 +25,7 @@ export function TeamScorecardDetail({ row, roundId }) {
       si: STROKE_INDEX[h - 1],
       d,
       m, // what the hole looks like for this team (shared ball or own balls, and who gets a stroke), scored or not
-      par: m ? m.par : d ? d.par : PARS[h - 1], // the team's par (two scores added = two pars)
+      par: m ? m.par : d ? d.par : pars[h - 1], // the team's par (two scores added = two pars)
       drinks: drinksOn ? members.reduce((a, m) => a + drinksOnHole(drinksView, m.id, roundId, h), 0) : 0,
     };
   });

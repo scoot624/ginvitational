@@ -4,6 +4,7 @@ import { EventNameSection } from "./EventNameSection";
 import { GamesSection } from "./GamesSection";
 import { DrinkingModeSection } from "./DrinkingModeSection";
 import { HandicapBasisSection } from "./HandicapBasisSection";
+import { Hole18Section } from "./Hole18Section";
 import { ImportSection } from "./ImportSection";
 import { LogoSection } from "./LogoSection";
 import { PlayTodaySection } from "./PlayTodaySection";
@@ -225,6 +226,9 @@ export function AdminScreen({ adminOn, adminPin, setAdminPin, enterAdmin, setAdm
 
           {/* Handicap Basis */}
           <HandicapBasisSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
+
+          {/* Upper or Lower 18th */}
+          <Hole18Section adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />
 
           {/* Drinking Mode */}
           <DrinkingModeSection adminOn={adminOn} openAdminSection={openAdminSection} setOpenAdminSection={setOpenAdminSection} />

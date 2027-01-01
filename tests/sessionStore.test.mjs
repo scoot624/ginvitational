@@ -7,10 +7,13 @@ import {
   SESSION_MAX_MS,
   clearAdminUnlocked,
   clearSession,
+  expireSession,
   isAdminUnlocked,
   loadSession,
   saveSession,
   setAdminUnlocked,
+  setSessionAway,
+  touchSession,
 } from "../src/lib/sessionStore.js";
 
 const memory = () => {
@@ -39,7 +42,7 @@ test("a session is remembered with its hole, code in capitals", () => {
   assert.deepEqual(loadSession({ now: T0 + 11 * 60_000, storage }), { code: "ABC123", hole: 6 });
 });
 
-test("a session older than 24 hours is gone, and so is anything malformed", () => {
+test("a session older than 12 hours is gone, and so is anything malformed", () => {
   const storage = memory();
   saveSession({ code: "ABC123", hole: 5 }, { now: T0, storage });
   assert.deepEqual(loadSession({ now: T0 + SESSION_MAX_MS - 1000, storage }), { code: "ABC123", hole: 5 });
@@ -90,4 +93,35 @@ test("blocked storage: nothing throws and nothing is remembered, so the app beha
   // and with no storage object at all (a browser without localStorage)
   assert.equal(loadSession({ now: T0 }), null);
   assert.equal(isAdminUnlocked({ now: T0 }), false);
+});
+
+test("only a score (or typing the code) restarts the 12 hours", () => {
+  const storage = memory();
+  assert.equal(SESSION_MAX_MS, 12 * HOUR);
+  saveSession({ code: "ABC123", hole: 5 }, { signIn: true, now: T0, storage });
+  saveSession({ code: "ABC123", hole: 6 }, { now: T0 + 11 * HOUR, storage }); // reopened the app, moved a hole
+  assert.equal(loadSession({ now: T0 + 13 * HOUR, storage }), null);
+
+  saveSession({ code: "ABC123", hole: 5 }, { signIn: true, now: T0, storage });
+  touchSession({ now: T0 + 11 * HOUR, storage }); // a score
+  assert.deepEqual(loadSession({ now: T0 + 22 * HOUR, storage }), { code: "ABC123", hole: 5 });
+  assert.equal(expireSession({ now: T0 + 22 * HOUR, storage }), false);
+  assert.equal(expireSession({ now: T0 + 24 * HOUR, storage }), true);
+  assert.equal(expireSession({ now: T0 + 24 * HOUR, storage }), false); // only once
+  touchSession({ now: T0 + 24 * HOUR, storage }); // nothing to revive
+  assert.equal(loadSession({ now: T0 + 24 * HOUR, storage }), null);
+});
+
+test("leaving on purpose keeps the code but says not to jump back in", () => {
+  const storage = memory();
+  saveSession({ code: "ABC123", hole: 5 }, { signIn: true, now: T0, storage });
+  setSessionAway(true, storage);
+  assert.deepEqual(loadSession({ now: T0 + HOUR, storage }), { code: "ABC123", hole: 5, away: true });
+  saveSession({ code: "ABC123", hole: 6 }, { now: T0 + HOUR, storage });
+  assert.equal(loadSession({ now: T0 + HOUR, storage }).away, true);
+  setSessionAway(false, storage);
+  assert.deepEqual(loadSession({ now: T0 + HOUR, storage }), { code: "ABC123", hole: 6 });
+  clearSession(storage);
+  setSessionAway(true, storage); // no session: nothing is made up
+  assert.equal(storage.getItem(SESSION_KEY), null);
 });

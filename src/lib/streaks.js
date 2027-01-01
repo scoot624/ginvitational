@@ -15,7 +15,7 @@ import { clampInt } from "./golf.js";
  * a streak ends the moment the next hole breaks it. Finished players get
  * nothing (they're not "on" anything any more). Returns "fire", "ice" or null.
  */
-export function formStreak(p, startHole) {
+export function formStreak(p, startHole, pars = PARS) {
   if (!p || !p.scoresByHole || p.holesPlayed >= 18) return null;
   const start = Math.min(18, Math.max(1, clampInt(startHole, 1)));
 
@@ -23,7 +23,7 @@ export function formStreak(p, startHole) {
   for (let i = 0; i < 18; i++) {
     const h = ((start - 1 + i) % 18) + 1;
     const gross = p.scoresByHole[h];
-    vsPar.push(gross == null ? null : netScoreForHole(gross, p.playingHandicap, h, p.creditByHole?.[h] || 0) - PARS[h - 1]);
+    vsPar.push(gross == null ? null : netScoreForHole(gross, p.playingHandicap, h, p.creditByHole?.[h] || 0) - pars[h - 1]);
   }
 
   let last = -1;

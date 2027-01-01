@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { ScoreSheet } from "../scoring/ScoreSheet";
-import { PARS, QUICK_MATCH_18TH, STROKE_INDEX } from "../../lib/course";
+import { STROKE_INDEX, hole18Name, parsFor } from "../../lib/course";
 import { hcpLabel } from "../../lib/golf";
 import { playOrder } from "../../lib/nassau";
 import { holesHoldingUp } from "../../lib/quickScorecard";
@@ -67,13 +67,13 @@ export function QuickScoring({ id, match, result, scoring, startOn }) {
     <ScoreSheet
       players={players}
       order={order}
-      pars={PARS}
+      pars={parsFor(match.config?.hole18)}
       strokeIndex={STROKE_INDEX}
       hole={hole}
       entry={entry}
       scoreOf={scoreOf}
       strokesOf={(pid, h) => result.strokes[h - 1][pid]}
-      holeNote={hole === 18 ? QUICK_MATCH_18TH : ""}
+      holeNote={hole === 18 ? hole18Name(match.config?.hole18) : ""}
       nameNote={match.config.handicapMode === "gross" ? "" : `(${hcpLabel(entry.players[0].handicap)})`}
       maxScore={20}
       allowNoScore

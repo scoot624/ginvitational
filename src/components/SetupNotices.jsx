@@ -315,6 +315,36 @@ create policy drinks_insert on drinks for insert to anon with check (true);
 create policy drinks_update on drinks for update to anon using (true) with check (true);
 create policy drinks_delete on drinks for delete to anon using (true);`;
 
+const HOLE18_SQL = `alter table app_settings add column if not exists hole18 text check (hole18 in ('upper', 'lower'));`;
+
+/** Shown in the 18th hole section until the database has the column it saves into (migration 0021). */
+export function Hole18SetupNotice() {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div style={{ fontWeight: 800 }}>One-time setup needed</div>
+      <div style={styles.helpText}>
+        To play the Lower 18th, the database needs a new setting. In Supabase, open <b>SQL Editor</b>, paste the line below and
+        click <b>Run</b>, then reload this page. Until then the tournament plays the Upper.
+      </div>
+      <pre style={{ whiteSpace: "pre-wrap", marginTop: 8, padding: 10, borderRadius: 12, border: `1px solid ${THEME.border}`, background: "rgba(22,35,29,0.05)", fontSize: 12, color: THEME.text }}>
+        {HOLE18_SQL}
+      </pre>
+      <button
+        style={{ ...styles.smallBtn, marginTop: 8 }}
+        onClick={() => {
+          navigator.clipboard
+            ?.writeText(HOLE18_SQL)
+            .then(() => setCopied(true))
+            .catch(() => {});
+        }}
+      >
+        {copied ? "Copied ✅" : "Copy SQL"}
+      </button>
+    </div>
+  );
+}
+
 /** Shown in the Play Today section until the database has the column it saves into (migration 0018). */
 export function PlayTodaySetupNotice() {
   const [copied, setCopied] = useState(false);

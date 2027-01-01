@@ -7,7 +7,6 @@ import { QuickSetupNotice } from "./QuickSetupNotice";
 import { createQuickMatch } from "./quickApi";
 import { QUICK_HANDICAP_MODES, QUICK_PRESS_MODES, buildNewMatch } from "../../lib/nassau";
 import { forgetMatch, forgetPlayer, loadRecentMatches, loadSavedPlayers, rememberMatch, rememberPlayers } from "../../lib/quickStore";
-import { QUICK_MATCH_18TH } from "../../lib/course";
 import { hcpLabel } from "../../lib/golf";
 import { SIDE_COLOR } from "../match/sideColor";
 import { THEME, styles } from "../../theme";
@@ -49,9 +48,10 @@ export function NewQuickMatch({ onStarted, onOpen }) {
   const [perSide, setPerSide] = useState(2);
   const [rows, setRows] = useState(emptyRows);
   const [handicapMode, setHandicapMode] = useState("off_lowest");
+  const [hole18, setHole18] = useState("lower");
   const [presses, setPresses] = useState("off");
   const [birdies, setBirdies] = useState(false);
-  const [values, setValues] = useState({ front: "", back: "", overall: "", birdies: "2" });
+  const [values, setValues] = useState({ front: "10", back: "10", overall: "20", birdies: "2" });
   const [error, setError] = useState("");
   const [notSetUp, setNotSetUp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,7 +70,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
 
   const start = async () => {
     setError("");
-    const built = buildNewMatch({ perSide, rows, handicapMode, presses, birdies, values });
+    const built = buildNewMatch({ perSide, rows, handicapMode, presses, birdies, values, hole18 });
     if (built.error) {
       setError(built.error);
       nameRefs.current[built.field]?.focus();
@@ -149,7 +149,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
         <div style={styles.cardTitle}>New match</div>
         <div style={styles.helpText}>
           A <b>Nassau</b> is three bets in one round: the front nine, the back nine and the whole 18. Anyone with the match link can
-          watch and enter scores. Played from the Blue tees, with the <b>{QUICK_MATCH_18TH}</b> 18th.
+          watch and enter scores. Played from the Blue tees.
         </div>
 
         <div style={{ display: "grid", gap: 14, marginTop: 14 }}>
@@ -197,6 +197,11 @@ export function NewQuickMatch({ onStarted, onOpen }) {
           </div>
 
           <div style={{ display: "grid", gap: 6 }}>
+            <div style={{ fontSize: 12, color: THEME.textMuted }}>18th hole</div>
+            <Choice options={[["lower", "Lower · par 4"], ["upper", "Upper · par 5"]]} value={hole18} onChange={setHole18} />
+          </div>
+
+          <div style={{ display: "grid", gap: 6 }}>
             <div style={{ fontSize: 12, color: THEME.textMuted }}>Presses</div>
             <Choice options={Object.entries(QUICK_PRESS_MODES)} value={presses} onChange={setPresses} />
             <div style={{ fontSize: 12, color: THEME.textMuted }}>
@@ -236,7 +241,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
             </div>
             <div style={{ fontSize: 12, color: THEME.textMuted }}>
               {perSide === 2 ? "The amount is per player. " : ""}
-              {presses !== "off" ? "A press is worth the same as the bet it came from. " : ""}The app only keeps score; no money moves through it.
+              {presses !== "off" ? "A press is worth half the front or back bet. " : ""}The app only keeps score; no money moves through it.
             </div>
           </div>
 

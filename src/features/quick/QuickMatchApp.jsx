@@ -12,6 +12,7 @@ import { readQuickPending, writeQuickPending } from "../scoring/pendingScores";
 import { useScoreQueue } from "../../hooks/useScoreQueue";
 import { matchIdFromSearch } from "../../lib/quickLinks";
 import { clearCurrentMatch } from "../../lib/quickStore";
+import { setSessionAway } from "../../lib/sessionStore";
 import { THEME, styles } from "../../theme";
 
 export default function QuickMatchApp() {
@@ -37,6 +38,11 @@ export default function QuickMatchApp() {
         saveCachedPlayToday(data?.play_today ?? null);
         setPlayToday(readPlayToday(data?.play_today));
       });
+  }, []);
+
+  // Playing a quick match is leaving the tournament's Enter Scores: the app won't jump back into it.
+  useEffect(() => {
+    setSessionAway(true);
   }, []);
 
   useEffect(() => {

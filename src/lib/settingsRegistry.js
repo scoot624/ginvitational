@@ -84,6 +84,23 @@ export const SETTINGS = [
     adminSection: "handicapBasis",
   },
 
+  // ---- Course ----
+  {
+    key: "hole18",
+    label: "18th hole",
+    section: "Course",
+    type: "list",
+    allowed: [
+      { value: "upper", label: "Upper", description: "par 5." },
+      { value: "lower", label: "Lower", description: "par 4." },
+    ],
+    default: "upper",
+    note: "Which green the tournament plays on 18. The stroke index is 7 either way. Quick Match asks for its own.",
+    scope: "event",
+    storage: { kind: "column", column: "hole18", since: "0021" },
+    adminSection: "hole18",
+  },
+
   // ---- Games and rounds ----
   {
     key: "multiGame",

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildNewMatch, moneySummary, parseValue, computeNassau, nassauSummary, parseHandicap, playOrder, betHoles } from "../src/lib/nassau.js";
-import { PARS, STROKE_INDEX } from "../src/lib/course.js";
+import { buildNewMatch, moneySummary, parseValue, computeNassau, nassauSummary, parseHandicap, playOrder, betHoles, dollars } from "../src/lib/nassau.js";
+import { PARS, STROKE_INDEX, hole18Name, parsFor } from "../src/lib/course.js";
 
 const single = (hA = 0, hB = 0, config = {}) => ({
   config: { perSide: 1, handicapMode: "gross", startHole: 1, ...config },
@@ -167,7 +167,7 @@ test("new match form: a good 1 v 1 and a good 2 v 2", () => {
   const one = buildNewMatch({ perSide: 1, rows: [{ name: "Scott Jones ", hcp: "8" }, { name: "Dan  Reed", hcp: "+2" }, { name: "ignored", hcp: "" }], handicapMode: "off_lowest", startHole: 1 });
   assert.equal(one.error, undefined);
   assert.deepEqual(one.players, [{ name: "Scott Jones", handicap: 8, side: "a" }, { name: "Dan Reed", handicap: -2, side: "b" }]);
-  assert.deepEqual(one.config, { format: "nassau", perSide: 1, handicapMode: "off_lowest", startHole: 1, presses: "off", pressOverall: false });
+  assert.deepEqual(one.config, { format: "nassau", perSide: 1, handicapMode: "off_lowest", startHole: 1, presses: "off", pressOverall: false, pressHalf: true, hole18: "lower" });
   assert.equal(one.title, "Scott J. v Dan R.");
   const two = buildNewMatch({ perSide: 2, rows: [0, 1, 2, 3].map((i) => ({ name: `P${i}`, hcp: String(i) })), handicapMode: "off_lowest", startHole: 10 });
   assert.deepEqual(two.players.map((p) => p.side), ["a", "a", "b", "b"]);
@@ -473,7 +473,7 @@ test("at the end it says who owes whom", () => {
   assert.equal(moneySummary(run(worth(single(), { front: 5, back: 5 }), scores)), "All even: nobody pays");
 });
 
-test("a press is worth the same as the bet it came from, a press of a press too", () => {
+test("a match started before half presses: a press is worth the same as the bet it came from", () => {
   const r = run(worth(single(), { front: 5, overall: 20 }, { presses: "auto" }), holesFrom("ssdd"));
   assert.equal(byId(r, "front@3").value, 5);
   assert.equal(byId(r, "front@3@5").value, 5);
@@ -547,9 +547,40 @@ test("new matches use the new rules", () => {
   assert.deepEqual(c.values, { birdies: 2 });
 });
 
+test("a press is worth half the bet it came from, a press of a press too", () => {
+  const m = worth(single(), { front: 10, back: 10, overall: 20 }, { presses: "auto", pressHalf: true, pressOverall: false });
+  const r = run(m, holesFrom("ssdd"));
+  assert.equal(byId(r, "front@3").value, 5);
+  assert.equal(byId(r, "front@3@5").value, 5); // half the front bet again, not half of the press
+  assert.equal(bet(r, "front").value, 10);
+  assert.equal(bet(r, "front").pressValue, 5);
+  assert.equal(r.money.now, -5); // front all square, its press to Dan, overall all square
+  assert.equal(moneySummary(r), "Dan R. up $5 right now");
+  const odd = run(worth(single(), { front: 5 }, { presses: "auto", pressHalf: true }), holesFrom("ssdd"));
+  assert.equal(byId(odd, "front@3").value, 2.5);
+  assert.equal(moneySummary(odd), "Dan R. up $2.50 right now");
+});
+
 test("the line at the top says when the bets are level", () => {
   const level = (n, final = false) => nassauSummary({ tally: { a: n, b: n, final }, nameA: "A", nameB: "B", bets: [{ status: "live" }] });
   assert.equal(level(0), "Bets all square");
   assert.equal(level(2), "Bets tied 2–2");
   assert.equal(nassauSummary({ tally: { a: 1, b: 3, final: false }, nameA: "A", nameB: "B", bets: [{ status: "live" }] }), "B leads 3–1 in bets");
+});
+
+test("the 18th: the Lower is a par 4 and the Upper a par 5; nothing chosen is the Upper", () => {
+  assert.equal(parsFor("lower")[17], 4);
+  assert.equal(parsFor("upper")[17], 5);
+  assert.equal(parsFor(undefined), PARS); // matches and events from before the choice keep the par 5
+  assert.equal(parsFor("lower").reduce((a, b) => a + b, 0), 71);
+  assert.deepEqual(parsFor("lower").slice(0, 17), PARS.slice(0, 17));
+  assert.equal(hole18Name("lower"), "Lower");
+  assert.equal(hole18Name(undefined), "Upper");
+  const form = (hole18) => buildNewMatch({ perSide: 1, rows: [{ name: "A", hcp: "0" }, { name: "B", hcp: "0" }], hole18 }).config.hole18;
+  assert.deepEqual([form(undefined), form("lower"), form("upper")], ["lower", "lower", "upper"]);
+});
+
+test("amounts show cents only when there are some", () => {
+  assert.equal(dollars(5), "$5");
+  assert.equal(dollars(2.5), "$2.50");
 });

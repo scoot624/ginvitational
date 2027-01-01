@@ -12,8 +12,8 @@ import { formatTeeTime } from "../../lib/teeSheet";
 import { FONT_DISPLAY } from "../../theme";
 import { QrBlock } from "./QrBlock";
 
-export function PrintTwoUpScorecards({ foursomes, players, foursomePlayers, gameTeams, gameTeamMembers, eventName, logoSrc, game, fieldOffset, showQr = true }) {
-  const cards = buildPrintCards({ foursomes, players, foursomePlayers, game, gameTeams, gameTeamMembers, fieldOffset });
+export function PrintTwoUpScorecards({ foursomes, players, foursomePlayers, gameTeams, gameTeamMembers, eventName, logoSrc, game, fieldOffset, pars, showQr = true }) {
+  const cards = buildPrintCards({ foursomes, players, foursomePlayers, game, gameTeams, gameTeamMembers, fieldOffset, pars });
 
   // Everyone starting on the same hole (just different tee times) → the tee
   // time is what tells the cards apart, so print that. If starting holes

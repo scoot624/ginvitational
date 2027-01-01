@@ -2,7 +2,7 @@
 
 import { strokesForHandicap } from "./golf.js";
 
-/** ⛳ PARS (Blue tees, Par 72; hole 18 is par 5) */
+/** ⛳ PARS (Blue tees). Hole 18 is here as the Upper, a par 5 (par 72); see parsFor for the Lower. */
 export const PARS = [
   4, 4, 4, 3, 4, 3, 5, 3, 5,
   4, 3, 5, 3, 4, 5, 4, 4, 5,
@@ -16,8 +16,14 @@ export const STROKE_INDEX = [
   9, 3, 17, 13, 5, 15, 1, 11, 7,
 ];
 
-/** Hole 18 has an Upper and a Lower. Quick Match is always played to the Lower. */
-export const QUICK_MATCH_18TH = "Lower";
+/** Hole 18 has two greens: the Upper (par 5) and the Lower (par 4). Both are stroke index 7. */
+const PARS_LOWER = [...PARS.slice(0, 17), 4];
+
+/** The pars when the 18th is played to "lower" or "upper" (anything else, including nothing chosen, is the Upper). */
+export const parsFor = (hole18) => (hole18 === "lower" ? PARS_LOWER : PARS);
+
+/** The word to show on hole 18. */
+export const hole18Name = (hole18) => (hole18 === "lower" ? "Lower" : "Upper");
 
 /**
  * Real handicap allocation by stroke index.
