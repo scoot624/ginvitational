@@ -5,7 +5,7 @@ import { THEME, styles } from "../../theme";
 
 // The Home screen: a switch between "Play Today" (everyday matches) and the tournament.
 
-export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab, view, onView }) {
+export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab, onEnterScores, view, onView }) {
   const {
     loadBroadcast,
     playToday,
@@ -92,7 +92,7 @@ export function HomeScreen({ logoSrc, eventName, customLogo, tagline, setTab, vi
                 The Broadcast
               </button>
 
-              <button style={styles.bigBtn} onClick={() => setTab("code")}>
+              <button style={styles.bigBtn} onClick={onEnterScores}>
                 Enter Scores
               </button>
             </div>

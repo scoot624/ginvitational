@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { buildScoresByPlayer } from "../lib/gameCalc";
 import { creditMap, drinksForRound, normalizeDrinking } from "../lib/drinks";
+import { parsFor } from "../lib/course";
 import { columnsSince, defaultAppSettings } from "../lib/settingsRegistry";
 import { loadCachedPlayToday, readPlayToday, saveCachedPlayToday } from "../lib/homeViews";
 import { clampInt } from "../lib/golf";
@@ -252,13 +253,17 @@ export function useEventData({ tab }) {
     let data = null;
     let error = null;
     let used = attempts[attempts.length - 1];
-    for (const attempt of attempts) {
-      ({ data, error } = await supabase.from("app_settings").select(attempt.cols).eq("id", 1).maybeSingle());
-      if (!error) {
-        used = attempt;
-        break;
+    const main = async () => {
+      for (const attempt of attempts) {
+        ({ data, error } = await supabase.from("app_settings").select(attempt.cols).eq("id", 1).maybeSingle());
+        if (!error) {
+          used = attempt;
+          break;
+        }
       }
-    }
+    };
+    // Asked for on their own at the same time, so a database without one of these columns only loses that one thing.
+    const [, hole18] = await Promise.all([main(), supabase.from("app_settings").select(columnsSince("0021").join(",")).eq("id", 1).maybeSingle(), loadPlayToday()]);
 
     if (error) {
       console.error("loadAppSettings error:", error);
@@ -266,8 +271,7 @@ export function useEventData({ tab }) {
     }
     setBrandingReady(used.branding);
     setDrinkingColumnReady(used.drinking);
-    setAppSettings(data || defaultAppSettings());
-    await loadPlayToday();
+    setAppSettings({ ...(data || defaultAppSettings()), ...(hole18.error ? {} : { hole18: hole18.data?.hole18 ?? null }) });
     return { ok: true, where: "app_settings" };
   }
 
@@ -305,19 +309,21 @@ export function useEventData({ tab }) {
     setStatus("Loading...");
     setLastLoadErrors([]);
 
-    const results = [];
-    results.push(await loadPlayers());
-    results.push(await loadScores());
-    results.push(await loadFoursomes());
-    results.push(await loadFoursomePlayers());
-    results.push(await loadBroadcast());
-    results.push(await loadGames());
-    results.push(await loadGameTeams());
-    results.push(await loadGameTeamMembers());
-    results.push(await loadMatches());
-    results.push(await loadDrinks());
-    results.push(await loadRounds());
-    results.push(await loadAppSettings());
+    // All at once: one after another, each request waited for the last, which was slow on a weak signal.
+    const results = await Promise.all([
+      loadPlayers(),
+      loadScores(),
+      loadFoursomes(),
+      loadFoursomePlayers(),
+      loadBroadcast(),
+      loadGames(),
+      loadGameTeams(),
+      loadGameTeamMembers(),
+      loadMatches(),
+      loadDrinks(),
+      loadRounds(),
+      loadAppSettings(),
+    ]);
 
     const fails = results.filter((r) => !r.ok);
     setLastLoadErrors(fails);
@@ -384,6 +390,9 @@ export function useEventData({ tab }) {
     return () => clearInterval(id);
   }, []);
 
+  // The course pars: hole 18 depends on the green the tournament plays (Admin → 18th hole).
+  const pars = parsFor(appSettings.hole18);
+
   // Field-Relative handicap basis: every player's handicap minus the lowest
   // handicap among everyone imported for the event (0 in Course Handicap
   // mode, the default). A negative fieldOffset (the lowest in the field is
@@ -436,8 +445,8 @@ export function useEventData({ tab }) {
 
   const leaderboardRows = useMemo(() => {
     const activeId = rounds.find((r) => r.is_active)?.id ?? null;
-    return buildLeaderboardRows(players, scores, activeId, fieldOffset, null, creditByRound.get(activeId) || null);
-  }, [players, scores, rounds, fieldOffset, creditByRound]);
+    return buildLeaderboardRows(players, scores, activeId, fieldOffset, null, creditByRound.get(activeId) || null, pars);
+  }, [players, scores, rounds, fieldOffset, creditByRound, pars]);
 
   const activeRound = useMemo(() => rounds.find((r) => r.is_active) || rounds[0] || null, [rounds]);
 
@@ -515,6 +524,7 @@ export function useEventData({ tab }) {
     initialLoad,
     matchReady,
     fieldOffset,
+    pars,
     leaderboardRows,
     playersById,
     teamMembersByTeamMap,

@@ -11,7 +11,7 @@ import { clampInt, lastName } from "./golf.js";
  * `credit` is Drinking Mode's Stroke Credit for this round (Map playerId -> {hole: strokes});
  * left out, nothing changes.
  */
-export function buildLeaderboardRows(players, scores, activeRoundId, fieldOffset, cutoffMs = null, credit = null) {
+export function buildLeaderboardRows(players, scores, activeRoundId, fieldOffset, cutoffMs = null, credit = null, pars = PARS) {
   // last-write-wins scores by player/hole
   const scoresByPlayer = new Map();
   for (const s of scores) {
@@ -45,7 +45,7 @@ export function buildLeaderboardRows(players, scores, activeRoundId, fieldOffset
     const playingHandicap = handicap - fieldOffset;
 
     const gross = playedHoles.reduce((acc, h) => acc + scoresByHole[h], 0);
-    const parPlayed = playedHoles.reduce((acc, h) => acc + PARS[h - 1], 0);
+    const parPlayed = playedHoles.reduce((acc, h) => acc + pars[h - 1], 0);
 
     // Real net (stroke index allocation)
     const netGross = playedHoles.reduce((acc, h) => {

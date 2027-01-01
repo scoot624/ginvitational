@@ -19,7 +19,7 @@ import { DRINKING_DEFAULTS, normalizeDrinking } from "../src/lib/drinks.js";
 
 test("the real settings list passes its own safety check", () => {
   assert.deepEqual(validateSettings(SETTINGS), []);
-  assert.equal(SETTINGS.length, 12);
+  assert.equal(SETTINGS.length, 13);
   assert.ok(SETTINGS.every((s) => s.scope === "event"));
 });
 
@@ -27,6 +27,7 @@ test("the defaults are exactly what the app used before the list existed", () =>
   assert.equal(settingDefault("eventName"), "The Ginvitational");
   assert.equal(settingDefault("tagline"), "Drink Good. Play Good. Do Good.");
   assert.equal(settingDefault("handicapBasis"), "course");
+  assert.equal(settingDefault("hole18"), "upper");
   assert.equal(settingDefault("multiGame"), false);
   assert.equal(settingDefault("multiRound"), false);
   assert.equal(settingDefault("showQrCode"), true);
@@ -71,6 +72,7 @@ test("which database columns each one-time change adds", () => {
   assert.deepEqual(columnsSince("base"), ["event_name", "handicap_basis", "multi_game_enabled", "multi_round_enabled"]);
   assert.deepEqual(columnsSince("0010"), ["tagline", "logo_data"]);
   assert.deepEqual(columnsSince("0014"), ["drinking"]);
+  assert.deepEqual(columnsSince("0021"), ["hole18"]);
 });
 
 test("safety check: two entries sharing a key", () => {

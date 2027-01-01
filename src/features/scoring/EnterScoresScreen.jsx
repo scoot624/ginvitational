@@ -2,7 +2,7 @@ import { useState } from "react";
 import { ScoreSheet } from "./ScoreSheet";
 import { DrinkControls } from "../drinks/DrinkControls";
 import { useEventDataContext } from "../../hooks/eventDataContext";
-import { PARS, STROKE_INDEX } from "../../lib/course";
+import { STROKE_INDEX, hole18Name } from "../../lib/course";
 import { clampInt, hcpLabel } from "../../lib/golf";
 import { afterScore, holeOrder, makeUndo, openingEntry, scoredText } from "../../lib/scoreEntry";
 import { strokesForEntry } from "../../lib/strokes";
@@ -22,13 +22,14 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
     matches,
     matchPlayers,
     fieldOffset,
+    pars,
   } = useEventDataContext();
   // everything the stroke marker needs to follow the same handicap rules the Leaderboard uses
   const strokeEnv = { games, gameTeams, gameTeamMembers, playersById, matches, matchPlayers, fieldOffset, STROKE_INDEX, roundId: activeFoursome.round_id };
 
   // Who is scored on each hole (a player, or a team sharing one ball), and the strokes they get there.
   const order = holeOrder(clampInt(activeFoursome.starting_hole, 1));
-  const byHole = PARS.map((_, i) => holeEntryGroups(i + 1, activePlayers).map((g) => ({ ...g, strokes: strokesForEntry(g, i + 1, strokeEnv).strokes })));
+  const byHole = pars.map((_, i) => holeEntryGroups(i + 1, activePlayers).map((g) => ({ ...g, strokes: strokesForEntry(g, i + 1, strokeEnv).strokes })));
   const entriesOn = (h) => byHole[h - 1];
   const entryWith = (id, h) => entriesOn(h).find((e) => e.players.some((p) => p.id === id));
   const rules = { entriesOn, isAnswered: (e, h) => e.players.every((p) => scoreOf(p.id, h) != null) };
@@ -91,7 +92,8 @@ export function EnterScoresScreen({ activeFoursome, setActiveFoursome, setActive
       <ScoreSheet
         players={activePlayers}
         order={order}
-        pars={PARS}
+        pars={pars}
+        holeNote={hole === 18 ? hole18Name(appSettings.hole18) : ""}
         strokeIndex={STROKE_INDEX}
         hole={hole}
         entry={entry}

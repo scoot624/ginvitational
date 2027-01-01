@@ -65,6 +65,15 @@ export function saveHomeView(view, switchedAt = 0, storage) {
   }
 }
 
+/** Forgets the phone's own pick, so the side set in Admin shows. */
+export function clearHomeView(storage) {
+  try {
+    store(storage)?.removeItem(HOME_VIEW_KEY);
+  } catch {
+    /* nothing remembered anyway */
+  }
+}
+
 /** The side to show: the phone's own pick, unless the Admin button has been pushed since; otherwise the default. */
 export function shownHomeView(choice, playToday) {
   return choice && choice.switchedAt === playToday.switchedAt ? choice.view : playToday.opensFirst;

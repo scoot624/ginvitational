@@ -2,7 +2,7 @@
 
 import { useEventDataContext } from "../../hooks/eventDataContext";
 import { StrokeDots } from "../../components/StrokeMarks";
-import { PARS, STROKE_INDEX } from "../../lib/course";
+import { STROKE_INDEX } from "../../lib/course";
 import { drinksOnHole } from "../../lib/drinks";
 import { strokesOnHoleForGame } from "../../lib/gameCalc";
 import { clampInt, formatToPar, hcpLabel } from "../../lib/golf";
@@ -13,7 +13,7 @@ import { THEME, styles } from "../../theme";
  * player is expanded (replaces the old full-screen modal).
  */
 export function ScorecardDetail({ player, game }) {
-  const { drinking, drinksView, activeRound } = useEventDataContext();
+  const { drinking, drinksView, activeRound, pars } = useEventDataContext();
   // Drinking Mode: a 🍺 row (drinks on each hole) and, for Stroke Credit, a note under the table.
   const showDrinks = drinking.enabled && !!activeRound;
   const drinksAt = (h) => (showDrinks ? drinksOnHole(drinksView, player.id, activeRound.id, h) : 0);
@@ -30,7 +30,7 @@ export function ScorecardDetail({ player, game }) {
     let cum = 0; // running cumulative to-par across holes (net or gross, per the game)
 
     return Array.from({ length: 18 }, (_, i) => i + 1).map((h) => {
-      const par = PARS[h - 1];
+      const par = pars[h - 1];
       const sc = player.scoresByHole[h];
       const si = STROKE_INDEX[h - 1];
       const strokes = isGross ? 0 : strokesOnHoleForGame(player.playingHandicap, pct, h, STROKE_INDEX);

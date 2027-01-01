@@ -14,17 +14,18 @@ import { EventDataContext } from "./hooks/eventDataContext";
 import { useEventData } from "./hooks/useEventData";
 import { useMediaQuery } from "./hooks/useMediaQuery";
 import { DEFAULT_TAGLINE } from "./lib/branding";
-import { loadHomeView, saveHomeView } from "./lib/homeViews";
+import { clearHomeView, loadHomeView, saveHomeView } from "./lib/homeViews";
 import { useScoreQueue } from "./hooks/useScoreQueue";
 import { SWING_WINDOW_MS, computeBroadcastEvents, planPosts, safeDedupeKey } from "./lib/broadcastEngine";
 import { ADMIN_PIN, ROUND_OVERALL } from "./lib/config";
-import { PARS, STROKE_INDEX, netScoreForHole } from "./lib/course";
+import { STROKE_INDEX, netScoreForHole } from "./lib/course";
 import { buildScoresByPlayer, computeGameRows } from "./lib/gameCalc";
 import { activeGamesOf, buildGameResults } from "./lib/gameResults";
 import { isMatchFormat, isSharedBallFormat, isTeamFormat } from "./lib/gameConfig";
 import { buildTeamHoleScores, computeTeamEvents } from "./lib/teamBroadcast";
 import { computeMatchEvents } from "./lib/matchBroadcast";
-import { clearAdminUnlocked, clearSession, isAdminUnlocked, loadSession, saveSession, setAdminUnlocked } from "./lib/sessionStore";
+import { clearAdminUnlocked, clearSession, expireSession, isAdminUnlocked, loadSession, saveSession, setAdminUnlocked, setSessionAway, touchSession } from "./lib/sessionStore";
+import { clearCurrentMatch } from "./lib/quickStore";
 import { clampInt } from "./lib/golf";
 import { codeFromSearch, withoutCodeParam } from "./lib/qr";
 import { readBrowserSetting, settingDefault, writeBrowserSetting } from "./lib/settingsRegistry";
@@ -45,8 +46,14 @@ const LINK_BAD_CODE = "That code didn't work. Enter it below.";
 export default function App() {
   const isWide = useMediaQuery("(min-width: 820px)"); // 2-column Admin on tablets/desktops
   const [linkCode] = useState(() => (typeof window === "undefined" ? null : codeFromSearch(window.location.search)));
-  // A foursome this phone was scoring (saved by lib/sessionStore) comes back after a sleep or reload. A scanned link wins over it.
-  const [savedSession] = useState(() => (linkCode !== null ? null : loadSession()));
+  // A foursome this phone was scoring (saved by lib/sessionStore) comes back after a sleep or reload, unless it was left on
+  // purpose or 12 hours have passed with no score. A scanned link wins over it.
+  const [savedSession] = useState(() => {
+    if (expireSession()) clearHomeView(); // signed out: the homepage starts on the side set in Admin
+    if (linkCode !== null) return null;
+    const s = loadSession();
+    return s && !s.away ? s : null;
+  });
   const [tab, setTab] = useState(linkCode !== null || savedSession ? "code" : "home"); // home | leaderboard | code | enter | admin | broadcast
   const [linkOpening, setLinkOpening] = useState(linkCode !== null || savedSession !== null); // true until the scanned or saved code has been tried
   const [codeMessage, setCodeMessage] = useState(""); // shown on the code screen when a scanned code didn't work
@@ -83,6 +90,7 @@ export default function App() {
     initialLoad,
     lastLoadAt,
     fieldOffset,
+    pars,
     leaderboardRows,
     playersById,
     teamMembersByTeamMap,
@@ -175,13 +183,45 @@ export default function App() {
 
   // Back after a sleep or reload: once the players and foursomes have loaded, go back to the saved foursome and hole with the
   // same code check as typing it. A code that no longer exists is dropped quietly and the normal code screen shows.
-  const restoredRef = useRef(false);
+  const restoreRef = useRef(savedSession); // the group still to be opened once the data is in
   useEffect(() => {
-    if (!savedSession || restoredRef.current || !lastLoadAt) return;
-    restoredRef.current = true;
-    enterWithCode(savedSession.code, { hole: savedSession.hole, quiet: true }).finally(() => setLinkOpening(false));
+    const s = restoreRef.current;
+    if (!s || !lastLoadAt) return;
+    restoreRef.current = null;
+    enterWithCode(s.code, { hole: s.hole, quiet: true }).finally(() => setLinkOpening(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastLoadAt]);
+
+  // which screen is showing, for checks that finish later
+  const tabRef = useRef(tab);
+  useEffect(() => {
+    tabRef.current = tab;
+    // Going Home is leaving Enter Scores on purpose; being on Enter Scores is being back in it.
+    if (tab === "home") setSessionAway(true);
+    else if (tab === "enter") setSessionAway(false);
+  }, [tab]);
+
+  // "Enter Scores": straight back into the group this phone is signed in to, or the code screen.
+  function openEnterScores() {
+    const s = loadSession();
+    if (!s) return setTab("code");
+    if (activeFoursome?.code === s.code) return setTab("enter");
+    setLinkOpening(true);
+    tabRef.current = "code";
+    setTab("code");
+    if (!lastLoadAt) {
+      restoreRef.current = s;
+      return;
+    }
+    enterWithCode(s.code, { hole: s.hole, quiet: true }).finally(() => setLinkOpening(false));
+  }
+
+  // The code screen's Home button also gives up on a group that is still opening.
+  function leaveCodeScreen(next) {
+    restoreRef.current = null;
+    setLinkOpening(false);
+    setTab(next);
+  }
 
   // Coming back to the page after the phone slept: fetch the latest scores and players so nothing on screen is stale.
   // (What is typed in the score boxes is left alone.)
@@ -203,6 +243,25 @@ export default function App() {
     setHomeView({ view, switchedAt: playToday.switchedAt });
     saveHomeView(view, playToday.switchedAt);
   };
+  // 12 hours with no score while the app was left open or asleep: sign out, and leave Enter Scores for the homepage.
+  useEffect(() => {
+    const check = () => {
+      if (document.visibilityState !== "visible" || !expireSession()) return;
+      clearHomeView();
+      setHomeView(null);
+      setActiveFoursome(null);
+      setActivePlayers([]);
+      setEntryCode("");
+      if (tabRef.current === "enter" || tabRef.current === "code") setTab("home");
+    };
+    document.addEventListener("visibilitychange", check);
+    const id = setInterval(check, 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", check);
+      clearInterval(id);
+    };
+  }, []);
+
   // Anywhere in the tournament, "Home" should come back to the tournament side.
   useEffect(() => {
     if (tab === "home") return;
@@ -283,7 +342,7 @@ export default function App() {
             {
               scoresByPlayer: scoresByRoundThenPlayer.get(m.round_id) || new Map(),
               credit: creditByRound.get(m.round_id),
-              PARS,
+              PARS: pars,
               STROKE_INDEX,
               handicapMode: cfg.handicapMode || "off_lowest",
               handicapPct: g.handicap_pct,
@@ -298,12 +357,12 @@ export default function App() {
       out.set(g.id, entries);
     }
     return out;
-  }, [games, matches, matchPlayers, playersById, scoresByRoundThenPlayer, creditByRound, foursomes, foursomePlayers, fieldOffset]);
+  }, [games, matches, matchPlayers, playersById, scoresByRoundThenPlayer, creditByRound, foursomes, foursomePlayers, fieldOffset, pars]);
 
   // What the context holds for scoring a game (also what the Broadcast uses, so the two read the same numbers)
   const gameCtxBase = useMemo(
-    () => ({ players, teams: gameTeams, teamMembersByTeam: teamMembersByTeamMap, playersById, PARS, STROKE_INDEX, fieldOffset }),
-    [players, gameTeams, teamMembersByTeamMap, playersById, fieldOffset]
+    () => ({ players, teams: gameTeams, teamMembersByTeam: teamMembersByTeamMap, playersById, PARS: pars, STROKE_INDEX, fieldOffset }),
+    [players, gameTeams, teamMembersByTeamMap, playersById, fieldOffset, pars]
   );
 
   // The Leaderboard's rows: for the round tab being looked at (or the Overall total). The rules live in lib/gameResults.
@@ -339,11 +398,11 @@ export default function App() {
     }
     const out = {};
     for (const p of leaderboardRows) {
-      const form = formStreak(p, startByPlayer.get(p.id));
+      const form = formStreak(p, startByPlayer.get(p.id), pars);
       if (form) out[p.id] = form;
     }
     return out;
-  }, [leaderboardRows, foursomes, foursomePlayers, activeRound]);
+  }, [leaderboardRows, foursomes, foursomePlayers, activeRound, pars]);
 
   /** -----------------------
    *  THE BROADCAST
@@ -405,7 +464,7 @@ export default function App() {
         const vsPar = {};
         const rawVsPar = {};
         for (const [h, g] of Object.entries(r.scoresByHole)) {
-          rawVsPar[h] = netScoreForHole(g, r.playingHandicap, Number(h)) - PARS[Number(h) - 1];
+          rawVsPar[h] = netScoreForHole(g, r.playingHandicap, Number(h)) - pars[Number(h) - 1];
           vsPar[h] = rawVsPar[h] - (r.creditByHole?.[h] || 0);
         }
         return {
@@ -428,7 +487,7 @@ export default function App() {
         drinksForRound(s.drinksView, roundId).filter((d) => new Date(d.created_at).getTime() <= now - SWING_WINDOW_MS),
         s.drinking
       );
-      const prevRows = buildLeaderboardRows(s.players, s.scores, roundId, s.fieldOffset, now - SWING_WINDOW_MS, prevCredit);
+      const prevRows = buildLeaderboardRows(s.players, s.scores, roundId, s.fieldOffset, now - SWING_WINDOW_MS, prevCredit, pars);
       const prevRanks = new Map(prevRows.filter((r) => r.holesPlayed > 0).map((r) => [r.id, r.displayRank]));
       const fieldIds = new Set(startByPlayer.keys());
 
@@ -452,7 +511,7 @@ export default function App() {
           now,
           eventName: s.eventName,
           roundId,
-          pars: PARS,
+          pars,
           rows,
           scoreTimes,
           prevRanks,
@@ -487,7 +546,7 @@ export default function App() {
               now,
               eventName: s.eventName,
               roundId,
-              pars: PARS,
+              pars,
               game,
               label: multiGame ? game.name : "",
               rows: teamRows,
@@ -527,7 +586,7 @@ export default function App() {
               messages: s.broadcastMsgs,
               holeEvents: !runIndividual && teamGames.length === 0, // aces and eagles, named for the player, when nothing else announces them
               roundId,
-              pars: PARS,
+              pars,
               roundScores: s.scoresByRoundThenPlayer.get(roundId) || new Map(),
               scoreTimes,
             })
@@ -541,7 +600,7 @@ export default function App() {
           roundId,
           drinking: s.drinking,
           drinks: s.drinksView,
-          pars: PARS,
+          pars,
           rows,
           scoreTimes,
           fieldIds,
@@ -775,13 +834,16 @@ export default function App() {
     const memberIds = memberRows.map((x) => x.player_id);
     const memberPlayers = players.filter((p) => memberIds.includes(p.id));
 
-    if (memberPlayers.length === 0) return fail("This foursome has no players assigned yet.");
+    // nothing loaded at all (a bad signal) is no reason to forget the group
+    if (memberPlayers.length === 0) return fail("This foursome has no players assigned yet.", undefined, { keepSession: players.length === 0 || foursomePlayers.length === 0 });
+    if (opts.quiet && tabRef.current !== "code") return; // they moved on while it was opening
 
     setActiveFoursome(f);
     setActivePlayers(memberPlayers);
     const startHole = opts.hole != null ? Math.min(18, Math.max(1, clampInt(opts.hole, 1))) : clampInt(f.starting_hole, 1);
     setHole(startHole);
-    saveSession({ code: f.code, hole: startHole }); // this phone stays in this foursome across a sleep or a reload
+    saveSession({ code: f.code, hole: startHole }, { signIn: !opts.quiet }); // this phone stays in this foursome across a sleep or a reload
+    if (!opts.quiet) clearCurrentMatch(); // signing in to the tournament: the next opening comes here, not to an old quick match
     setTab("enter");
   }
 
@@ -868,7 +930,7 @@ export default function App() {
     return groups;
   }
 
-  // Keeps the saved hole (and its 24 hours) up to date.
+  // Keeps the saved hole up to date (the 12 hours don't restart here: only a score does that).
   useEffect(() => {
     if (activeFoursome) saveSession({ code: activeFoursome.code, hole });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -912,6 +974,7 @@ export default function App() {
 
   // Enter Scores: one tap. entries: [{ player_id, hole, score }]. Returns what undoing it needs.
   function saveScores(entries) {
+    touchSession(); // a score keeps this phone signed in for another 12 hours
     const rows = entries.map((e) => ({ ...e, round_id: activeFoursome.round_id }));
     return scoreQueue.save(rows, (r) => getExistingScore(r.player_id, r.hole, r.round_id));
   }
@@ -962,10 +1025,10 @@ export default function App() {
 
       <div className="noPrint" style={tab === "tv" ? { display: "none" } : styles.shell}>
         {/* HOME (no top nav) */}
-        {tab === "home" && <HomeScreen logoSrc={logoSrc} eventName={eventName} customLogo={customLogo} tagline={tagline} setTab={setTab} view={homeView} onView={chooseHomeView} />}
+        {tab === "home" && <HomeScreen logoSrc={logoSrc} eventName={eventName} customLogo={customLogo} tagline={tagline} setTab={setTab} onEnterScores={openEnterScores} view={homeView} onView={chooseHomeView} />}
 
         {/* CODE GATE SCREEN (enter scores) */}
-        {tab === "code" && <CodeScreen setTab={setTab} visibleStatus={visibleStatus} entryCode={entryCode} setEntryCode={setEntryCode} enterWithCode={() => enterWithCode()} codeMessage={codeMessage} opening={linkOpening} />}
+        {tab === "code" && <CodeScreen setTab={leaveCodeScreen} visibleStatus={visibleStatus} entryCode={entryCode} setEntryCode={setEntryCode} enterWithCode={() => enterWithCode()} codeMessage={codeMessage} opening={linkOpening} />}
 
         {/* TOP NAV (all non-home pages) */}
         {tab !== "home" && tab !== "code" && (
@@ -995,7 +1058,7 @@ export default function App() {
                 >
                   The Broadcast
                 </button>
-                <button style={styles.navBtn} onClick={() => setTab("code")}>
+                <button style={styles.navBtn} onClick={openEnterScores}>
                   Enter Scores
                 </button>
                 <button
@@ -1076,6 +1139,7 @@ export default function App() {
    {acePopup && <AcePopup msg={acePopup} players={players} onClose={dismissAce} />}
    {printAllOn && (
   <PrintTwoUpScorecards
+    pars={pars}
     foursomes={foursomes}
     players={players}
     foursomePlayers={foursomePlayers}

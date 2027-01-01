@@ -7,7 +7,7 @@
 
 export const SESSION_KEY = "ginvitational_session";
 export const ADMIN_KEY = "ginvitational_admin";
-export const SESSION_MAX_MS = 24 * 60 * 60 * 1000; // an old code can't carry over to the next event
+export const SESSION_MAX_MS = 12 * 60 * 60 * 1000; // from the last score entered here, or from typing the code
 export const ADMIN_MAX_MS = 4 * 60 * 60 * 1000;
 
 /** The browser's storage, or null when it isn't available. `storage` is only passed in by tests. */
@@ -52,13 +52,39 @@ const holeOk = (h) => Number.isInteger(h) && h >= 1 && h <= 18;
 
 // ---------------------------------------------------------------- session
 
-/** Remembers the foursome and hole. */
-export function saveSession({ code, hole }, { now = Date.now(), storage } = {}) {
+/**
+ * Remembers the foursome and hole. The 12 hours start again only on signing in (`signIn`: the code was typed or scanned);
+ * reopening the app or moving between holes keeps the time it already had.
+ */
+export function saveSession({ code, hole }, { signIn = false, now = Date.now(), storage } = {}) {
   if (!code || !holeOk(hole)) return;
-  writeJson(SESSION_KEY, { code: String(code).toUpperCase(), hole, at: now }, storage);
+  const upper = String(code).toUpperCase();
+  const old = signIn ? null : readJson(SESSION_KEY, storage);
+  const same = !!old && old.code === upper && Number.isFinite(old.at);
+  writeJson(SESSION_KEY, { code: upper, hole, at: same ? old.at : now, ...(same && old.away ? { away: true } : {}) }, storage);
 }
 
-/** { code, hole } if there is a session less than 24 hours old; otherwise null (and a stale or broken one is thrown away). */
+/** A score was entered: the 12 hours start again. A session that has already run out stays run out. */
+export function touchSession({ now = Date.now(), storage } = {}) {
+  const v = readJson(SESSION_KEY, storage);
+  if (v && fresh(v.at, SESSION_MAX_MS, now)) writeJson(SESSION_KEY, { ...v, at: now }, storage);
+}
+
+/** Left on purpose (Home, or a quick match): opening the app no longer jumps back in, though the code is still remembered. */
+export function setSessionAway(away, storage) {
+  const v = readJson(SESSION_KEY, storage);
+  if (v && !!v.away !== away) writeJson(SESSION_KEY, { ...v, away: away || undefined }, storage);
+}
+
+/** True if a session has just run out (it is forgotten as this answers). */
+export function expireSession({ now = Date.now(), storage } = {}) {
+  const v = readJson(SESSION_KEY, storage);
+  if (!v || fresh(v.at, SESSION_MAX_MS, now)) return false;
+  remove(SESSION_KEY, storage);
+  return true;
+}
+
+/** { code, hole, away? } if the session is still good; otherwise null (and a stale or broken one is thrown away). */
 export function loadSession({ now = Date.now(), storage } = {}) {
   const v = readJson(SESSION_KEY, storage);
   if (!v) return null;
@@ -66,7 +92,7 @@ export function loadSession({ now = Date.now(), storage } = {}) {
     remove(SESSION_KEY, storage);
     return null;
   }
-  return { code: v.code, hole: v.hole };
+  return { code: v.code, hole: v.hole, ...(v.away ? { away: true } : {}) };
 }
 
 export function clearSession(storage) {

@@ -53,7 +53,7 @@ export function parseHandicap(raw) {
   return v >= -10 && v <= 54 ? v : null;
 }
 
-/** The bets that can be given a dollar value. A press is worth the same as the bet it was pressed from. */
+/** The bets that can be given a dollar value. A press is worth half the front or back bet it came from. */
 export const VALUE_KEYS = ["front", "back", "overall", "birdies"];
 
 /** "" / "5" / "$10" -> whole dollars (blank is 0: no value), or null when it isn't a whole amount from 0 to 9999. */
@@ -66,7 +66,9 @@ export function parseValue(raw) {
 /**
  * match: { config: { perSide, handicapMode, startHole, presses: "off" | "manual" | "auto", birdies: true | false,
  *         pressOverall: false (the Overall bet can't be pressed), birdieEach: true (every birdie pays, instead of one bet for the most);
- *         both are set on new matches and missing on ones started before that, which keep the rules they began with,
+ *         pressHalf: true (every press, a press of a press too, is worth half the bet it came from; without it, the same),
+ *         these are set on new matches and missing on ones started before, which keep the rules they began with,
+ *         hole18: "lower" | "upper" (which green 18 is played to; the caller picks PARS to match),
  *         values: { front, back, overall, birdies } as typed (blank = no value) }, players: [{ name, handicap, side: "a" | "b" }],
  *          presses: [{ id, of, from, by }] (the ones tapped in by hand, in manual or auto; auto-presses are worked out here) }
  *   a player is addressed by its position in `players`
@@ -253,7 +255,11 @@ export function computeNassau(match, ctx) {
   // "settled" counts only the bets that are over. In four-ball the amount is what EACH player wins or loses.
   const values = cfg.values || {};
   const worth = (key) => (Number.isInteger(values[key]) && values[key] > 0 ? values[key] : 0);
-  for (const b of bets) b.value = worth(b.rootKey);
+  const pressWorth = (key) => (cfg.pressHalf === true ? worth(key) / 2 : worth(key));
+  for (const b of bets) {
+    b.value = b.isPress ? pressWorth(b.rootKey) : worth(b.rootKey);
+    b.pressValue = pressWorth(b.rootKey); // what a press from this bet would be worth
+  }
   if (birdies) birdies.value = worth("birdies");
   let money = null;
   if (all.some((b) => b.value > 0)) {
@@ -294,12 +300,15 @@ export function computeNassau(match, ctx) {
   }
 }
 
+/** 5 -> "$5", 2.5 -> "$2.50". */
+export const dollars = (n) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+
 /** Who is up, or who owes whom: "" when no bet was given a value. */
 export function moneySummary(result) {
   const { money, nameA, nameB, sideA } = result;
   if (!money) return "";
   const each = sideA.length > 1 ? " each" : "";
-  const amount = `$${Math.abs(money.now)}`;
+  const amount = dollars(Math.abs(money.now));
   if (money.final) {
     if (money.now === 0) return "All even: nobody pays";
     return money.now > 0 ? `${nameB} owes ${nameA} ${amount}${each}` : `${nameA} owes ${nameB} ${amount}${each}`;
@@ -322,10 +331,11 @@ export function nassauSummary(result) {
 
 /**
  * Checks the new-match form and turns it into what gets saved.
- * form: { perSide: 1 | 2, rows: [{ name, hcp }] (side A first), handicapMode, startHole, presses: "off" | "manual" | "auto" }
+ * form: { perSide: 1 | 2, rows: [{ name, hcp }] (side A first), handicapMode, startHole, presses: "off" | "manual" | "auto",
+ *         hole18: "lower" (unless "upper") }
  * Returns { error, field } (field = the player's position to put the cursor in) or { config, players, title }.
  */
-export function buildNewMatch({ perSide, rows, handicapMode, startHole, presses, birdies, values }) {
+export function buildNewMatch({ perSide, rows, handicapMode, startHole, presses, birdies, values, hole18 }) {
   const per = perSide === 2 ? 2 : 1;
   const mode = handicapMode === "gross" ? "gross" : "off_lowest";
   const players = [];
@@ -355,7 +365,7 @@ export function buildNewMatch({ perSide, rows, handicapMode, startHole, presses,
   }
   const names = (side) => players.filter((p) => p.side === side).map((p) => shortName(p.name)).join(" / ");
   return {
-    config: { format: "nassau", perSide: per, handicapMode: mode, startHole: clampInt(startHole, 1) === 10 ? 10 : 1, presses: presses === "manual" || presses === "auto" ? presses : "off", pressOverall: false, ...(birdies === true ? { birdies: true, birdieEach: true } : {}), ...(Object.keys(worth).length ? { values: worth } : {}) },
+    config: { format: "nassau", perSide: per, handicapMode: mode, startHole: clampInt(startHole, 1) === 10 ? 10 : 1, presses: presses === "manual" || presses === "auto" ? presses : "off", pressOverall: false, pressHalf: true, hole18: hole18 === "upper" ? "upper" : "lower", ...(birdies === true ? { birdies: true, birdieEach: true } : {}), ...(Object.keys(worth).length ? { values: worth } : {}) },
     players,
     title: `${names("a")} v ${names("b")}`,
   };

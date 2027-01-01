@@ -6,8 +6,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { QuickScoring } from "./QuickScoring";
 import { QuickSetupNotice } from "./QuickSetupNotice";
 import { addQuickPress, loadQuickMatch, removeQuickPress } from "./quickApi";
-import { PARS, STROKE_INDEX } from "../../lib/course";
-import { computeNassau, moneySummary, nassauSummary, playOrder } from "../../lib/nassau";
+import { STROKE_INDEX, parsFor } from "../../lib/course";
+import { computeNassau, dollars, moneySummary, nassauSummary, playOrder } from "../../lib/nassau";
 import { withUnsent } from "../../lib/quickScorecard";
 import { quickMatchLink } from "../../lib/quickLinks";
 import { clearCurrentMatch, forgetMatch, rememberMatch, saveCurrentMatch } from "../../lib/quickStore";
@@ -16,7 +16,7 @@ import { THEME, styles } from "../../theme";
 
 const POLL_MS = 6000;
 
-const compute = (m) => computeNassau({ config: m.config, players: m.players, presses: m.presses || [] }, { scores: m.scores || {}, STROKE_INDEX, PARS });
+const compute = (m) => computeNassau({ config: m.config, players: m.players, presses: m.presses || [] }, { scores: m.scores || {}, STROKE_INDEX, PARS: parsFor(m.config?.hole18) });
 
 /** The hole to start on when a match opens: the first one still to score, or the last one played when all 18 are in. */
 function firstHole(m) {
@@ -40,7 +40,7 @@ function Board({ result, onPress, onCancelPress, pressMsg }) {
           <div style={{ ...line, paddingLeft: bet.depth * 16 }}>
             <div style={{ flex: "none", fontWeight: bet.isPress ? 500 : 800, fontSize: bet.isPress ? 14 : undefined }}>
               {bet.isPress ? `Press from ${bet.from}` : bet.label}
-              {bet.value > 0 && <span style={worth}> · ${bet.value}</span>}
+              {bet.value > 0 && <span style={worth}> · {dollars(bet.value)}</span>}
             </div>
             <div style={{ fontWeight: 700, color: bet.leader ? sideColor(bet.leader) : THEME.textMuted, textAlign: "right" }} data-testid={`bet-${bet.id}`}>
               {bet.text}
@@ -71,7 +71,7 @@ function Board({ result, onPress, onCancelPress, pressMsg }) {
         <div data-testid="row-birdies" style={line}>
           <div style={{ flex: "none", fontWeight: 800 }}>
             Birdies
-            {result.birdies.value > 0 && <span style={worth}> · ${result.birdies.value}{result.birdies.each ? " each" : ""}</span>}
+            {result.birdies.value > 0 && <span style={worth}> · {dollars(result.birdies.value)}{result.birdies.each ? " each" : ""}</span>}
           </div>
           <div style={{ fontWeight: 700, color: result.birdies.leader ? sideColor(result.birdies.leader) : THEME.textMuted, textAlign: "right" }} data-testid="bet-birdies">
             {result.birdies.text}
@@ -194,7 +194,7 @@ export function QuickMatchGame({ id, onHome, scoring, listen }) {
     const who = bet.canPress.by === "a" ? result.nameA : result.nameB;
     const last = bet.order[bet.order.length - 1];
     const runs = bet.canPress.from === last ? `is on hole ${last} only` : `starts on hole ${bet.canPress.from} and runs to hole ${last}`;
-    if (!window.confirm(`${who} presses the ${bet.label} from hole ${bet.canPress.from}?\n\nA new bet${bet.value > 0 ? ` for $${bet.value}` : ""} ${runs}.`)) return;
+    if (!window.confirm(`${who} presses the ${bet.label} from hole ${bet.canPress.from}?\n\nA new bet${bet.pressValue > 0 ? ` for ${dollars(bet.pressValue)}` : ""} ${runs}.`)) return;
     changePresses(() => addQuickPress(id, bet.canPress));
   };
   const cancelPress = (bet) => {

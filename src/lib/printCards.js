@@ -27,7 +27,7 @@ function shortGameName(label) {
  * `f` is the playing group the card belongs to (its tee time, starting hole and code), or null for a team nobody is
  * grouped with yet.
  */
-export function buildPrintCards({ foursomes, players, foursomePlayers, game, gameTeams, gameTeamMembers, fieldOffset }) {
+export function buildPrintCards({ foursomes, players, foursomePlayers, game, gameTeams, gameTeamMembers, fieldOffset, pars = PARS }) {
   const playersById = new Map((players || []).map((p) => [p.id, p]));
   const membersOfGroup = (f) => {
     const pids = foursomePlayers.filter((fp) => fp.foursome_id === f.id).map((x) => x.player_id);
@@ -45,7 +45,7 @@ export function buildPrintCards({ foursomes, players, foursomePlayers, game, gam
 
   // what every hole looks like for each team (shared ball or own balls, and who gets a stroke): the same numbers the boards use
   const rows = computeGameRows(game, {
-    players, teams: gameTeams, teamMembersByTeam, playersById, PARS, STROKE_INDEX, fieldOffset, scoresByPlayer: new Map(),
+    players, teams: gameTeams, teamMembersByTeam, playersById, PARS: pars, STROKE_INDEX, fieldOffset, scoresByPlayer: new Map(),
   });
   const marksByTeam = new Map(rows.map((r) => [r.id, r.marksByHole || {}]));
 
@@ -61,7 +61,7 @@ export function buildPrintCards({ foursomes, players, foursomePlayers, game, gam
       return isSharedBallFormat(game.format) ? (game.format === "alt_shot_2" ? "Alt Shot" : "Scramble") : null;
     };
     const holes = Array.from({ length: 18 }, (_, i) => ({ ...(marks[i + 1] || { shared: false, strokes: {} }), game: gameAt(i + 1) }));
-    return { kind: "team", f, team: t, label: teamLabel(members, t.name), members, holes, anyShared: holes.some((h) => h.shared) };
+    return { kind: "team", pars, f, team: t, label: teamLabel(members, t.name), members, holes, anyShared: holes.some((h) => h.shared) };
   };
 
   const onATeam = new Set();
@@ -104,7 +104,7 @@ export function buildPrintCards({ foursomes, players, foursomePlayers, game, gam
 export function teamCardLayout(card) {
   const { members, holes, anyShared } = card;
   const n = members.length;
-  const soloCounts = new Set(holes.map((h, i) => (h.shared ? null : Math.max(1, Math.round(h.par / PARS[i])))).filter(Boolean));
+  const soloCounts = new Set(holes.map((h, i) => (h.shared ? null : Math.max(1, Math.round(h.par / (card.pars || PARS)[i])))).filter(Boolean));
 
   // what the Team score row is on a card of only own-ball holes: how many scores count
   let how = "counting score";
