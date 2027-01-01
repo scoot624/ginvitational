@@ -1,4 +1,5 @@
-// The Quick Match start screen: who is playing, handicaps or not, where you start, and a Start button.
+// The Quick Match start screen: who is playing, handicaps or not, the bets, and a Start button. It opens on 2 v 2,
+// and every match starts on hole 1.
 // Also lists this phone's recent matches (kept on the phone only) and names it has seen before.
 
 import { useRef, useState } from "react";
@@ -45,10 +46,9 @@ const when = (at) => {
 };
 
 export function NewQuickMatch({ onStarted, onOpen }) {
-  const [perSide, setPerSide] = useState(1);
+  const [perSide, setPerSide] = useState(2);
   const [rows, setRows] = useState(emptyRows);
   const [handicapMode, setHandicapMode] = useState("off_lowest");
-  const [startHole, setStartHole] = useState(1);
   const [presses, setPresses] = useState("off");
   const [birdies, setBirdies] = useState(false);
   const [values, setValues] = useState({ front: "", back: "", overall: "", birdies: "2" });
@@ -70,7 +70,7 @@ export function NewQuickMatch({ onStarted, onOpen }) {
 
   const start = async () => {
     setError("");
-    const built = buildNewMatch({ perSide, rows, handicapMode, startHole, presses, birdies, values });
+    const built = buildNewMatch({ perSide, rows, handicapMode, presses, birdies, values });
     if (built.error) {
       setError(built.error);
       nameRefs.current[built.field]?.focus();
@@ -238,11 +238,6 @@ export function NewQuickMatch({ onStarted, onOpen }) {
               {perSide === 2 ? "The amount is per player. " : ""}
               {presses !== "off" ? "A press is worth the same as the bet it came from. " : ""}The app only keeps score; no money moves through it.
             </div>
-          </div>
-
-          <div style={{ display: "grid", gap: 6 }}>
-            <div style={{ fontSize: 12, color: THEME.textMuted }}>Starting hole</div>
-            <Choice options={[[1, "Hole 1"], [10, "Hole 10"]]} value={startHole} onChange={setStartHole} />
           </div>
 
           {error && (
